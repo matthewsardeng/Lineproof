@@ -1,0 +1,9 @@
+[package]
+name = "lineproofd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+lineproof-core = { path = "../lineproof-core" }
+tokio.workspace = true

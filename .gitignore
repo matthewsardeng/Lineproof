@@ -1,0 +1,38 @@
+# Rust / Cargo
+/target/
+**/target/
+**/*.rs.bk
+
+# Node / pnpm / Frontend
+node_modules/
+**/node_modules/
+ui/dist/
+ui/.vite/
+coverage/
+*.tsbuildinfo
+
+# Tauri
+src-tauri/gen/schemas/
+
+# SQLite & Local Runtime Data
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.lineproof.json
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# OS & Editor Artifacts
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/

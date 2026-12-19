@@ -60,7 +60,7 @@
       "title": "Consumer Accountability Suite, Axum API & Headless lineproofd",
       "phase": "B",
       "track": "core",
-      "status": "pending",
+      "status": "done",
       "depends_on": ["M2"],
       "branch": "feat/m3a-accountability-daemon",
       "model_tier": "planner-executor",
@@ -76,9 +76,9 @@
       ],
       "card": "docs/milestones/M3A-accountability-and-daemon.md",
       "verify_cmd": "cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo build --release -p lineproofd",
-      "commit": null,
-      "completed_at": null,
-      "verification_note": null
+      "commit": "fb4aa9d",
+      "completed_at": "2026-12-19T13:10:38Z",
+      "verification_note": "cargo test --workspace: 64 passed, 0 failed, 1 ignored (62 core + 2 daemon); cargo clippy --workspace --all-targets -- -D warnings: 0 warnings; cargo build --release -p lineproofd: exit 0 (8.23s); live CLI smoke (run, status, mark, dossier --redact, verify intact VALID/tampered INVALID, token rotate 64-hex 0600): passed; preflight-diff.py: 0 errors, 0 warnings"
     },
     {
       "id": "M3B",

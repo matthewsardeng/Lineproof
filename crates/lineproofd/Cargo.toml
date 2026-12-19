@@ -5,5 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+clap = { version = "4", features = ["derive"] }
 lineproof-core = { path = "../lineproof-core" }
-tokio.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["net", "signal"] }

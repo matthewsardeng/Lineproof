@@ -1,9 +1,9 @@
 # Lineproof State Checkpoint
 
-- **Phase:** Phase A Foundation Complete (M2 done, awaiting Draft PR merge)
-- **Active Branch:** `feat/m2-prober-and-contracts` (commit `d7fda1c`)
-- **Next Eligible Milestones (Parallel after M2 merge):** `M3A` (`track=core`) and `M3B` (`track=ui` in `git worktree ../Lineproof-wt-m3b`)
-- **Model Hints:** `M3A`: `Orchestrator (Neon High planner + Helium High executor)`; `M3B`: `Helium (High)`
+- **Phase:** Phase B in progress (M3A done, awaiting Draft PR merge)
+- **Active Branch:** `feat/m3a-accountability-daemon` (commit `fb4aa9d`)
+- **Next Eligible Milestone:** `M3B` (`track=ui`, `branch=feat/m3b-tactile-paper-ui`)
+- **Model Hint:** `M3B`: `Helium (High)`
 
 ## Environment Snapshot (Omarchy Linux)
 - Installed: `rustc 1.100.1`, `cargo 1.100.1`, `clippy 0.1.100`, `rustfmt`, `node v26.13.1`, `pnpm 12.29.0`, `tracepath`, `ip`, `gcc`, `pkg-config`, `openssl`, `webkit2gtk-4.1`, `gh` (`matthewsardeng`)
@@ -11,17 +11,18 @@
 
 ## Milestone Queue (`docs/roadmap/state.json`)
 - [x] M1: Toolchain, Workspace, Fault-Blame Brain & Hash-Chained SQLite Store (`fd313a6`, merged)
-- [x] M2: Cross-Platform Unprivileged Prober & Frozen API Contracts (`d7fda1c`, awaiting PR merge)
-- [ ] M3A: Consumer Accountability Suite, Axum API & `lineproofd` (`Parallel-Safe with M3B`, `track=core`)
-- [ ] M3B: `sardine-design` Tactile Paper React UI (`Parallel-Safe with M3A`, `track=ui`)
+- [x] M2: Cross-Platform Unprivileged Prober & Frozen API Contracts (`1adeab3`, merged)
+- [x] M3A: Consumer Accountability Suite, Axum API & `lineproofd` (`fb4aa9d`, awaiting PR merge)
+- [ ] M3B: `sardine-design` Tactile Paper React UI (`track=ui`, eligible now)
 - [ ] M4: Integration, Embedded UI & Tauri v2 Desktop + Tray (`Integration Gate`)
 - [ ] M5: 3-OS CI Matrix, `sardine-verify` Proof & Release Polish (`Release Gate`)
 
 ## Latest Verification
-- `cargo test --workspace`: 43 passed, 0 failed, 1 ignored (`lineproof-core` unit tests)
-- `live_linux_unprivileged_probe_smoke`: 1 passed (gw `2.02ms`, isp `2.68ms`, anycast `23.11ms`, `sys_dns` `5.23ms`, `direct_dns` `6.93ms`)
+- `cargo test --workspace`: 64 passed, 0 failed, 1 ignored (62 core + 2 daemon)
 - `cargo clippy --workspace --all-targets -- -D warnings`: passed, 0 warnings
+- `cargo build --release -p lineproofd`: exit 0 (`8.23s`)
+- Live CLI smoke (`run`, `status --json`, `mark`, `dossier --redact`, `verify` intact `VALID` / tampered `INVALID`, `token rotate` 64-hex `0600`): passed
 - `preflight-diff.py`: 0 errors, 0 warnings
 
 ## Next Action
-Merge M2 Draft PR into `main`, pull `main`, and launch `M3A` (`track=core`) and `M3B` (`track=ui` in a separate worktree) in parallel.
+Merge M3A Draft PR into `main`, then execute `M3B` (`track=ui`) on `feat/m3b-tactile-paper-ui`.

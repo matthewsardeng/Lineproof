@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/lineproof-core", "crates/lineproofd"]
+members = ["crates/lineproof-core", "crates/lineproofd", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"

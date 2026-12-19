@@ -11,6 +11,13 @@
     "ui:dev": "pnpm --dir ui dev",
     "ui:build": "pnpm --dir ui build",
     "ui:test": "pnpm --dir ui test",
-    "ui:typecheck": "pnpm --dir ui typecheck"
+    "ui:typecheck": "pnpm --dir ui typecheck",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+    "build:all": "pnpm ui:build && cargo build --release -p lineproofd && pnpm tauri build --no-bundle"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
   }
 }

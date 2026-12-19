@@ -105,7 +105,7 @@
       "title": "Integration, Embedded UI & Tauri v2 Desktop App + System Tray",
       "phase": "C",
       "track": "integration",
-      "status": "pending",
+      "status": "done",
       "depends_on": ["M3A", "M3B"],
       "branch": "feat/m4-desktop-integration",
       "model_tier": "planner-executor",
@@ -119,9 +119,9 @@
       ],
       "card": "docs/milestones/M4-integration-and-tauri-desktop.md",
       "verify_cmd": "(cd ui && pnpm typecheck && pnpm test && pnpm build) && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo build --release -p lineproofd && pnpm tauri build --no-bundle",
-      "commit": null,
-      "completed_at": null,
-      "verification_note": null
+      "commit": "ababa4a",
+      "completed_at": "2026-12-19T13:52:17Z",
+      "verification_note": "ui: typecheck exit 0, 6 files/17 passed, build exit 0 (652ms); cargo test --workspace: 71 passed, 0 failed, 1 ignored (62 core, 5 daemon, 4 desktop); clippy -D warnings: 0 warnings; release lineproofd (7.0M) + tauri build --no-bundle lineproof (16M): exit 0; live embedded-UI smoke (GET / 200, GET /api/status JSON, SIGTERM exit 0): passed; preflight-diff.py: 0 errors, 0 warnings"
     },
     {
       "id": "M5",

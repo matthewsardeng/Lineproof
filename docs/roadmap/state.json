@@ -85,7 +85,7 @@
       "title": "sardine-design Tactile Paper React UI (Calm + Forensic + Sheets)",
       "phase": "B",
       "track": "ui",
-      "status": "pending",
+      "status": "done",
       "depends_on": ["M2"],
       "branch": "feat/m3b-tactile-paper-ui",
       "model_tier": "visual-fast",
@@ -96,9 +96,9 @@
       ],
       "card": "docs/milestones/M3B-tactile-paper-ui.md",
       "verify_cmd": "(cd ui && pnpm typecheck && pnpm test && pnpm build)",
-      "commit": null,
-      "completed_at": null,
-      "verification_note": null
+      "commit": "9891510",
+      "completed_at": "2026-12-19T13:26:38Z",
+      "verification_note": "pnpm typecheck: exit 0; pnpm test: 5 files, 13 passed, 0 failed; pnpm build: exit 0 (564ms, 21.87 kB CSS, 279.82 kB JS); anti-slop/em-dash sweep: clean; preflight-diff.py: 0 errors, 0 warnings"
     },
     {
       "id": "M4",

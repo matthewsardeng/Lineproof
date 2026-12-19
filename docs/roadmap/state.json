@@ -128,7 +128,7 @@
       "title": "3-OS CI Matrix, sardine-verify Real-Artifact Proof & Release Polish",
       "phase": "C",
       "track": "release",
-      "status": "pending",
+      "status": "done",
       "depends_on": ["M4"],
       "branch": "feat/m5-verify-ci-release",
       "model_tier": "planner-executor",
@@ -141,9 +141,9 @@
       ],
       "card": "docs/milestones/M5-verify-ci-and-release.md",
       "verify_cmd": "./scripts/verify-lineproof.sh",
-      "commit": null,
-      "completed_at": null,
-      "verification_note": null
+      "commit": "7b01a36",
+      "completed_at": "2026-12-19T14:04:32Z",
+      "verification_note": "scripts/verify-lineproof.sh exit 0: ui 6 files/17 passed + typecheck + build; rust 73 passed, 0 failed, 1 ignored + clippy -D warnings; live daemon 3 ticks/tamper INVALID (rc=1)/2 hop IPs redacted/zero external CDNs; browser 5 screenshots zero overflow/gradients/errors + WCAG Enter/Escape focus return; A4 PDF 1 unclipped page (pdftotext complete + zero leaked IPs, fixed dossier_html.rs clipping + script_gen.rs sequential numbering); isolated desktop binary 1 sample/SIGTERM rc=143/ledger VALID; clean /tmp"
     }
   ]
 }

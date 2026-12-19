@@ -35,7 +35,7 @@
       "title": "Cross-Platform Unprivileged Prober & Frozen API Contracts",
       "phase": "A",
       "track": "foundation",
-      "status": "pending",
+      "status": "done",
       "depends_on": ["M1"],
       "branch": "feat/m2-prober-and-contracts",
       "model_tier": "planner-executor",
@@ -51,9 +51,9 @@
       ],
       "card": "docs/milestones/M2-unprivileged-prober-and-contracts.md",
       "verify_cmd": "cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings",
-      "commit": null,
-      "completed_at": null,
-      "verification_note": null
+      "commit": "d7fda1c",
+      "completed_at": "2026-12-19T12:53:13Z",
+      "verification_note": "cargo test --workspace: 43 passed, 0 failed, 1 ignored; live_linux_unprivileged_probe_smoke: 1 passed (gw 2.02ms, isp 2.68ms, anycast 23.11ms, sys_dns 5.23ms, direct_dns 6.93ms); cargo clippy --workspace --all-targets -- -D warnings: 0 warnings; preflight-diff.py: 0 errors, 0 warnings"
     },
     {
       "id": "M3A",

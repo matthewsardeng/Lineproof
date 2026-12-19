@@ -18,23 +18,264 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 
 use crate::auth::AuthMode;
-use crate::blame::{grade_activities, BlameThresholds};
 use crate::contracts::{
-    ApiErrorResponse, ChainNode, ChainNodeId, ChainNodeStatus, CreateMomentRequest,
-    CreateMomentResponse, DnsComparison, DossierRequest, IncidentsResponse, MomentsResponse,
-    NodeMetadata, NodeMode, OutageBand, SnapshotResponse, StatusResponse, TimelinePoint,
-    TimelineResponse, TimeWindow,
+    ApiErrorResponse, CreateMomentRequest, CreateMomentResponse, DossierRequest,
+    IncidentsResponse, MomentsResponse, NodeMode, OutageBand, SnapshotResponse, StatusResponse,
+    TimelinePoint, TimelineResponse, TimeWindow,
 };
-use crate::model::{now_utc_ms, FaultDomain, LinkType, ProbeSample, ProbeSnapshot};
+use crate::model::{now_utc_ms, FaultDomain};
 use crate::report::{compute_percentiles, generate_dossier};
-use crate::store::Store;
-use crate::VERSION;
+use crate::store::{Store, StoreError};
 
 const MAX_BODY_BYTES: usize = 64 * 1024;
-const MAX_NOTE_CHARS: usize = 1_024;
-const MAX_ISP_NAME_CHARS: usize = 120;
-const MAX_CURRENCY_CHARS: usize = 8;
 const SSE_CHANNEL_CAPACITY: usize = 64;
+
+/// Maximum length in characters accepted for a user lag-moment note.
+pub const MAX_NOTE_CHARS: usize = 1_024;
+/// Maximum length in characters accepted for a dossier ISP name.
+pub const MAX_ISP_NAME_CHARS: usize = 120;
+/// Maximum length in characters accepted for a dossier currency code.
+pub const MAX_CURRENCY_CHARS: usize = 8;
+/// Maximum number of timeline points returned per API/IPC query after peak-preserving downsampling.
+pub const MAX_TIMELINE_POINTS: usize = 720;
+
+/// Validates a `POST /api/v1/moments` request payload, returning `(code, message)` on failure.
+pub fn validate_create_moment(req: &CreateMomentRequest) -> Result<(), (&'static str, &'static str)> {
+    if let Some(note) = &req.note {
+        if note.chars().count() > MAX_NOTE_CHARS {
+            return Err(("invalid_note", "note must be at most 1024 characters"));
+        }
+    }
+    Ok(())
+}
+
+/// Validates a `POST /api/v1/dossier` request payload, returning `(code, message)` on failure.
+pub fn validate_dossier_request(req: &DossierRequest) -> Result<(), (&'static str, &'static str)> {
+    if let Some(fee) = req.monthly_fee {
+        if !fee.is_finite() || fee < 0.0 {
+            return Err((
+                "invalid_monthly_fee",
+                "monthly_fee must be a finite non-negative number",
+            ));
+        }
+    }
+    if req
+        .isp_name
+        .as_deref()
+        .is_some_and(|s| s.chars().count() > MAX_ISP_NAME_CHARS)
+    {
+        return Err(("invalid_isp_name", "isp_name must be at most 120 characters"));
+    }
+    if req
+        .currency
+        .as_deref()
+        .is_some_and(|s| s.chars().count() > MAX_CURRENCY_CHARS)
+    {
+        return Err(("invalid_currency", "currency must be at most 8 characters"));
+    }
+    Ok(())
+}
+
+/// Builds a compact status summary shared across HTTP, CLI, and desktop runtimes.
+pub fn build_status_response(
+    store: &Store,
+    cached: Option<&SnapshotResponse>,
+    now_ms: i64,
+) -> Result<StatusResponse, StoreError> {
+    let one_hour_start = now_ms.saturating_sub(TimeWindow::OneHour.duration_ms());
+    let one_day_start = now_ms.saturating_sub(TimeWindow::OneDay.duration_ms());
+    let samples_1h = store.samples_in_window(one_hour_start, now_ms)?;
+    let outages_24h = store.incidents_in_window(one_day_start, now_ms)?.len();
+    let latest_db = if samples_1h.is_empty() {
+        store.recent_samples(1)?.into_iter().next()
+    } else {
+        samples_1h.last().cloned()
+    };
+
+    let rtts: Vec<f64> = samples_1h
+        .iter()
+        .filter_map(|s| s.anycast_ms.filter(|v| v.is_finite() && *v >= 0.0))
+        .collect();
+    let avg_rtt_ms = if rtts.is_empty() {
+        cached
+            .and_then(|s| s.anycast_ms)
+            .or_else(|| latest_db.as_ref().and_then(|s| s.anycast_ms))
+    } else {
+        Some(round_2(rtts.iter().sum::<f64>() / rtts.len() as f64))
+    };
+    let loss_1h_pct = if samples_1h.is_empty() {
+        cached
+            .map(|s| s.anycast_loss_pct)
+            .or_else(|| latest_db.as_ref().map(|s| s.anycast_loss_pct))
+            .unwrap_or(0.0)
+    } else {
+        round_2(
+            samples_1h
+                .iter()
+                .map(|s| s.anycast_loss_pct.clamp(0.0, 100.0))
+                .sum::<f64>()
+                / samples_1h.len() as f64,
+        )
+    };
+
+    let fault_domain = cached
+        .map(|s| s.fault_domain)
+        .or_else(|| latest_db.as_ref().map(|s| s.fault_domain))
+        .unwrap_or(FaultDomain::Healthy);
+    let online = cached.map(|s| s.online).unwrap_or_else(|| {
+        !matches!(
+            fault_domain,
+            FaultDomain::LocalLink | FaultDomain::TotalOffline
+        )
+    });
+
+    Ok(StatusResponse {
+        online,
+        fault_domain,
+        avg_rtt_ms,
+        loss_1h_pct,
+        outages_24h,
+    })
+}
+
+fn fault_severity(domain: FaultDomain) -> u8 {
+    match domain {
+        FaultDomain::Healthy => 0,
+        FaultDomain::DnsResolver => 1,
+        FaultDomain::UpstreamBackbone => 2,
+        FaultDomain::IspAccess => 3,
+        FaultDomain::Router => 4,
+        FaultDomain::LocalLink => 5,
+        FaultDomain::TotalOffline => 6,
+    }
+}
+
+fn max_opt_finite(iter: impl Iterator<Item = Option<f64>>) -> Option<f64> {
+    iter.flatten()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .reduce(f64::max)
+}
+
+/// Downsamples timeline points into contiguous buckets keeping worst fault severity and peak latency/loss.
+pub fn downsample_timeline_points(
+    points: Vec<TimelinePoint>,
+    max_points: usize,
+) -> Vec<TimelinePoint> {
+    if max_points == 0 {
+        return Vec::new();
+    }
+    let len = points.len();
+    if len <= max_points {
+        return points;
+    }
+
+    let mut out = Vec::with_capacity(max_points);
+    for bucket_idx in 0..max_points {
+        let start = bucket_idx * len / max_points;
+        let end = ((bucket_idx + 1) * len / max_points).max(start + 1).min(len);
+        let slice = &points[start..end];
+        let rep = slice
+            .iter()
+            .max_by(|a, b| {
+                fault_severity(a.fault_domain)
+                    .cmp(&fault_severity(b.fault_domain))
+                    .then_with(|| {
+                        let a_loss = if a.anycast_loss_pct.is_finite() {
+                            a.anycast_loss_pct
+                        } else {
+                            0.0
+                        };
+                        let b_loss = if b.anycast_loss_pct.is_finite() {
+                            b.anycast_loss_pct
+                        } else {
+                            0.0
+                        };
+                        a_loss.total_cmp(&b_loss)
+                    })
+                    .then_with(|| {
+                        a.anycast_ms
+                            .unwrap_or(-1.0)
+                            .total_cmp(&b.anycast_ms.unwrap_or(-1.0))
+                    })
+            })
+            .expect("bucket slice is non-empty");
+
+        let anycast_loss_pct = slice
+            .iter()
+            .map(|p| {
+                if p.anycast_loss_pct.is_finite() {
+                    p.anycast_loss_pct.clamp(0.0, 100.0)
+                } else {
+                    0.0
+                }
+            })
+            .fold(0.0f64, f64::max);
+
+        out.push(TimelinePoint {
+            ts_ms: rep.ts_ms,
+            fault_domain: rep.fault_domain,
+            gateway_ms: max_opt_finite(slice.iter().map(|p| p.gateway_ms)),
+            isp_hop_ms: max_opt_finite(slice.iter().map(|p| p.isp_hop_ms)),
+            anycast_ms: max_opt_finite(slice.iter().map(|p| p.anycast_ms)),
+            anycast_jitter_ms: max_opt_finite(slice.iter().map(|p| p.anycast_jitter_ms)),
+            anycast_loss_pct,
+            sys_dns_ms: max_opt_finite(slice.iter().map(|p| p.sys_dns_ms)),
+            direct_dns_ms: max_opt_finite(slice.iter().map(|p| p.direct_dns_ms)),
+        });
+    }
+    out
+}
+
+/// Builds a timeline response computing percentiles on all raw samples before downsampling series points.
+pub fn build_timeline_response(
+    store: &Store,
+    window: TimeWindow,
+    now_ms: i64,
+) -> Result<TimelineResponse, StoreError> {
+    let start_ts_ms = now_ms.saturating_sub(window.duration_ms());
+    let samples = store.samples_in_window(start_ts_ms, now_ms)?;
+    let incidents = store.incidents_in_window(start_ts_ms, now_ms)?;
+    let moments = store.moments_in_window(start_ts_ms, now_ms)?;
+    let percentiles = compute_percentiles(&samples);
+
+    let raw_points: Vec<TimelinePoint> = samples
+        .into_iter()
+        .map(|s| TimelinePoint {
+            ts_ms: s.ts_ms,
+            fault_domain: s.fault_domain,
+            gateway_ms: s.gateway_ms,
+            isp_hop_ms: s.isp_hop_ms,
+            anycast_ms: s.anycast_ms,
+            anycast_jitter_ms: s.anycast_jitter_ms,
+            anycast_loss_pct: s.anycast_loss_pct,
+            sys_dns_ms: s.sys_dns_ms,
+            direct_dns_ms: s.direct_dns_ms,
+        })
+        .collect();
+    let points = downsample_timeline_points(raw_points, MAX_TIMELINE_POINTS);
+
+    let outage_bands = incidents
+        .into_iter()
+        .map(|i| OutageBand {
+            incident_id: i.id,
+            start_ts_ms: i.start_ts_ms,
+            end_ts_ms: i.end_ts_ms,
+            fault_domain: i.fault_domain,
+            router_healthy: i.router_healthy,
+            summary: i.summary,
+        })
+        .collect();
+
+    Ok(TimelineResponse {
+        window,
+        start_ts_ms,
+        end_ts_ms: now_ms,
+        points,
+        outage_bands,
+        moments,
+        percentiles,
+    })
+}
 
 /// Shared state injected across Axum API routes and the background probe loop.
 #[derive(Clone)]
@@ -214,61 +455,7 @@ async fn get_status(State(state): State<ApiState>) -> Response {
     let cached = state.current_snapshot_cached();
     let now_ms = now_utc_ms();
     let result = run_store(&state, move |store| {
-        let one_hour_start = now_ms.saturating_sub(TimeWindow::OneHour.duration_ms());
-        let one_day_start = now_ms.saturating_sub(TimeWindow::OneDay.duration_ms());
-        let samples_1h = store
-            .samples_in_window(one_hour_start, now_ms)
-            .map_err(|e| e.to_string())?;
-        let outages_24h = store
-            .incidents_in_window(one_day_start, now_ms)
-            .map_err(|e| e.to_string())?
-            .len();
-        let latest_db = if samples_1h.is_empty() {
-            store.recent_samples(1).map_err(|e| e.to_string())?.into_iter().next()
-        } else {
-            samples_1h.last().cloned()
-        };
-
-        let rtts: Vec<f64> = samples_1h
-            .iter()
-            .filter_map(|s| s.anycast_ms.filter(|v| v.is_finite() && *v >= 0.0))
-            .collect();
-        let avg_rtt_ms = if rtts.is_empty() {
-            cached.as_ref().and_then(|s| s.anycast_ms)
-        } else {
-            Some(round_2(rtts.iter().sum::<f64>() / rtts.len() as f64))
-        };
-        let loss_1h_pct = if samples_1h.is_empty() {
-            cached.as_ref().map(|s| s.anycast_loss_pct).unwrap_or(0.0)
-        } else {
-            round_2(
-                samples_1h
-                    .iter()
-                    .map(|s| s.anycast_loss_pct.clamp(0.0, 100.0))
-                    .sum::<f64>()
-                    / samples_1h.len() as f64,
-            )
-        };
-
-        let fault_domain = cached
-            .as_ref()
-            .map(|s| s.fault_domain)
-            .or_else(|| latest_db.as_ref().map(|s| s.fault_domain))
-            .unwrap_or(FaultDomain::Healthy);
-        let online = cached.as_ref().map(|s| s.online).unwrap_or_else(|| {
-            !matches!(
-                fault_domain,
-                FaultDomain::LocalLink | FaultDomain::TotalOffline
-            )
-        });
-
-        Ok(StatusResponse {
-            online,
-            fault_domain,
-            avg_rtt_ms,
-            loss_1h_pct,
-            outages_24h,
-        })
+        build_status_response(store, cached.as_ref(), now_ms).map_err(|e| e.to_string())
     })
     .await;
 
@@ -298,8 +485,8 @@ async fn build_snapshot_from_store(state: &ApiState) -> Result<SnapshotResponse,
             .into_iter()
             .next();
         Ok(match latest {
-            Some(sample) => snapshot_from_sample(&sample, mode, uptime_s),
-            None => empty_snapshot(mode, uptime_s),
+            Some(sample) => SnapshotResponse::from_sample(&sample, mode, uptime_s),
+            None => SnapshotResponse::empty(mode, uptime_s),
         })
     })
     .await
@@ -311,55 +498,9 @@ async fn get_timeline(State(state): State<ApiState>, Query(query): Query<WindowQ
         Err(resp) => return resp,
     };
     let end_ts_ms = now_utc_ms();
-    let start_ts_ms = end_ts_ms.saturating_sub(window.duration_ms());
 
     let result = run_store(&state, move |store| {
-        let samples = store
-            .samples_in_window(start_ts_ms, end_ts_ms)
-            .map_err(|e| e.to_string())?;
-        let incidents = store
-            .incidents_in_window(start_ts_ms, end_ts_ms)
-            .map_err(|e| e.to_string())?;
-        let moments = store
-            .moments_in_window(start_ts_ms, end_ts_ms)
-            .map_err(|e| e.to_string())?;
-        let percentiles = compute_percentiles(&samples);
-
-        let points = samples
-            .into_iter()
-            .map(|s| TimelinePoint {
-                ts_ms: s.ts_ms,
-                fault_domain: s.fault_domain,
-                gateway_ms: s.gateway_ms,
-                isp_hop_ms: s.isp_hop_ms,
-                anycast_ms: s.anycast_ms,
-                anycast_jitter_ms: s.anycast_jitter_ms,
-                anycast_loss_pct: s.anycast_loss_pct,
-                sys_dns_ms: s.sys_dns_ms,
-                direct_dns_ms: s.direct_dns_ms,
-            })
-            .collect();
-        let outage_bands = incidents
-            .into_iter()
-            .map(|i| OutageBand {
-                incident_id: i.id,
-                start_ts_ms: i.start_ts_ms,
-                end_ts_ms: i.end_ts_ms,
-                fault_domain: i.fault_domain,
-                router_healthy: i.router_healthy,
-                summary: i.summary,
-            })
-            .collect();
-
-        Ok(TimelineResponse {
-            window,
-            start_ts_ms,
-            end_ts_ms,
-            points,
-            outage_bands,
-            moments,
-            percentiles,
-        })
+        build_timeline_response(store, window, end_ts_ms).map_err(|e| e.to_string())
     })
     .await;
 
@@ -420,14 +561,8 @@ async fn create_moment(
     State(state): State<ApiState>,
     Json(req): Json<CreateMomentRequest>,
 ) -> Response {
-    if let Some(note) = &req.note {
-        if note.chars().count() > MAX_NOTE_CHARS {
-            return error_response(
-                StatusCode::BAD_REQUEST,
-                "invalid_note",
-                "note must be at most 1024 characters",
-            );
-        }
+    if let Err((code, message)) = validate_create_moment(&req) {
+        return error_response(StatusCode::BAD_REQUEST, code, message);
     }
 
     let snapshot = match state.current_snapshot_cached() {
@@ -470,36 +605,8 @@ async fn create_dossier(
     State(state): State<ApiState>,
     Json(req): Json<DossierRequest>,
 ) -> Response {
-    if let Some(fee) = req.monthly_fee {
-        if !fee.is_finite() || fee < 0.0 {
-            return error_response(
-                StatusCode::BAD_REQUEST,
-                "invalid_monthly_fee",
-                "monthly_fee must be a finite non-negative number",
-            );
-        }
-    }
-    if req
-        .isp_name
-        .as_deref()
-        .is_some_and(|s| s.chars().count() > MAX_ISP_NAME_CHARS)
-    {
-        return error_response(
-            StatusCode::BAD_REQUEST,
-            "invalid_isp_name",
-            "isp_name must be at most 120 characters",
-        );
-    }
-    if req
-        .currency
-        .as_deref()
-        .is_some_and(|s| s.chars().count() > MAX_CURRENCY_CHARS)
-    {
-        return error_response(
-            StatusCode::BAD_REQUEST,
-            "invalid_currency",
-            "currency must be at most 8 characters",
-        );
+    if let Err((code, message)) = validate_dossier_request(&req) {
+        return error_response(StatusCode::BAD_REQUEST, code, message);
     }
 
     let now_ms = now_utc_ms();
@@ -548,244 +655,6 @@ fn snapshot_to_sse_event(snap: &SnapshotResponse) -> Option<Event> {
     Some(Event::default().event("snapshot").data(data))
 }
 
-fn snapshot_from_sample(sample: &ProbeSample, mode: NodeMode, uptime_s: u64) -> SnapshotResponse {
-    let raw_snap = ProbeSnapshot {
-        ts_ms: sample.ts_ms,
-        link_type: sample.link_type,
-        link_up: sample.fault_domain != FaultDomain::LocalLink,
-        gateway_ip: sample.gateway_ip.clone(),
-        gateway_ms: sample.gateway_ms,
-        gateway_lost: sample.gateway_lost,
-        isp_hop_ip: sample.isp_hop_ip.clone(),
-        isp_hop_ms: sample.isp_hop_ms,
-        isp_hop_lost: sample.isp_hop_lost,
-        anycast_results: Vec::new(),
-        anycast_ms: sample.anycast_ms,
-        anycast_jitter_ms: sample.anycast_jitter_ms,
-        anycast_loss_pct: sample.anycast_loss_pct,
-        sys_dns_ms: sample.sys_dns_ms,
-        sys_dns_failed: sample.sys_dns_ms.is_none(),
-        direct_dns_ms: sample.direct_dns_ms,
-        direct_dns_failed: sample.direct_dns_ms.is_none(),
-    };
-    let router_healthy = sample.fault_domain != FaultDomain::Router
-        && sample.fault_domain != FaultDomain::LocalLink
-        && !sample.gateway_lost;
-    let delta_ms = match (sample.sys_dns_ms, sample.direct_dns_ms) {
-        (Some(sys), Some(direct)) if sys.is_finite() && direct.is_finite() => Some(sys - direct),
-        _ => None,
-    };
-    let online = !matches!(
-        sample.fault_domain,
-        FaultDomain::LocalLink | FaultDomain::TotalOffline
-    );
-
-    SnapshotResponse {
-        ts_ms: sample.ts_ms,
-        online,
-        fault_domain: sample.fault_domain,
-        router_healthy,
-        verdict_text: sample.verdict_text.clone(),
-        chain: vec![
-            ChainNode {
-                id: ChainNodeId::Device,
-                label: "Your Device".to_owned(),
-                status: if raw_snap.link_up {
-                    ChainNodeStatus::Healthy
-                } else {
-                    ChainNodeStatus::Down
-                },
-                endpoint: None,
-                rtt_ms: None,
-                detail: format!("{} link", sample.link_type.as_str()),
-            },
-            ChainNode {
-                id: ChainNodeId::Router,
-                label: "Router".to_owned(),
-                status: if sample.gateway_lost {
-                    ChainNodeStatus::Down
-                } else if !router_healthy {
-                    ChainNodeStatus::Degraded
-                } else {
-                    ChainNodeStatus::Healthy
-                },
-                endpoint: sample.gateway_ip.clone(),
-                rtt_ms: sample.gateway_ms,
-                detail: sample
-                    .gateway_ms
-                    .map(|ms| format!("{ms:.1} ms RTT"))
-                    .unwrap_or_else(|| "gateway latency unavailable".to_owned()),
-            },
-            ChainNode {
-                id: ChainNodeId::IspLine,
-                label: "ISP Line".to_owned(),
-                status: if sample.isp_hop_lost {
-                    ChainNodeStatus::Down
-                } else if sample.isp_hop_ip.is_none() {
-                    ChainNodeStatus::Unknown
-                } else if sample.fault_domain == FaultDomain::IspAccess {
-                    ChainNodeStatus::Degraded
-                } else {
-                    ChainNodeStatus::Healthy
-                },
-                endpoint: sample.isp_hop_ip.clone(),
-                rtt_ms: sample.isp_hop_ms,
-                detail: sample
-                    .isp_hop_ms
-                    .map(|ms| format!("{ms:.1} ms RTT"))
-                    .unwrap_or_else(|| "ISP hop unavailable".to_owned()),
-            },
-            ChainNode {
-                id: ChainNodeId::Internet,
-                label: "Internet".to_owned(),
-                status: if sample.anycast_loss_pct >= 100.0 {
-                    ChainNodeStatus::Down
-                } else if sample.fault_domain == FaultDomain::UpstreamBackbone
-                    || sample.anycast_loss_pct > 0.0
-                {
-                    ChainNodeStatus::Degraded
-                } else {
-                    ChainNodeStatus::Healthy
-                },
-                endpoint: Some("anycast quorum".to_owned()),
-                rtt_ms: sample.anycast_ms,
-                detail: sample
-                    .anycast_ms
-                    .map(|ms| format!("{ms:.1} ms avg, {:.1}% loss", sample.anycast_loss_pct))
-                    .unwrap_or_else(|| format!("unreachable ({:.1}% loss)", sample.anycast_loss_pct)),
-            },
-            ChainNode {
-                id: ChainNodeId::Dns,
-                label: "DNS".to_owned(),
-                status: if sample.fault_domain == FaultDomain::DnsResolver {
-                    ChainNodeStatus::Degraded
-                } else if sample.sys_dns_ms.is_none() {
-                    ChainNodeStatus::Unknown
-                } else {
-                    ChainNodeStatus::Healthy
-                },
-                endpoint: None,
-                rtt_ms: sample.sys_dns_ms,
-                detail: sample
-                    .sys_dns_ms
-                    .map(|ms| format!("sys {ms:.1} ms"))
-                    .unwrap_or_else(|| "resolver latency unavailable".to_owned()),
-            },
-        ],
-        readiness: grade_activities(&raw_snap, sample.fault_domain, &BlameThresholds::default()),
-        anycast_ms: sample.anycast_ms,
-        anycast_jitter_ms: sample.anycast_jitter_ms,
-        anycast_loss_pct: sample.anycast_loss_pct,
-        anycast_results: Vec::new(),
-        dns: DnsComparison {
-            sys_dns_ms: sample.sys_dns_ms,
-            sys_dns_failed: sample.sys_dns_ms.is_none(),
-            direct_dns_ms: sample.direct_dns_ms,
-            direct_dns_failed: sample.direct_dns_ms.is_none(),
-            delta_ms,
-        },
-        node: NodeMetadata {
-            mode,
-            version: VERSION.to_owned(),
-            uptime_s,
-            interface_name: None,
-            link_type: sample.link_type,
-            dns_servers: Vec::new(),
-        },
-    }
-}
-
-fn empty_snapshot(mode: NodeMode, uptime_s: u64) -> SnapshotResponse {
-    let raw_snap = ProbeSnapshot {
-        ts_ms: now_utc_ms(),
-        link_type: LinkType::Unknown,
-        link_up: true,
-        gateway_ip: None,
-        gateway_ms: None,
-        gateway_lost: false,
-        isp_hop_ip: None,
-        isp_hop_ms: None,
-        isp_hop_lost: false,
-        anycast_results: Vec::new(),
-        anycast_ms: None,
-        anycast_jitter_ms: None,
-        anycast_loss_pct: 0.0,
-        sys_dns_ms: None,
-        sys_dns_failed: false,
-        direct_dns_ms: None,
-        direct_dns_failed: false,
-    };
-    SnapshotResponse {
-        ts_ms: raw_snap.ts_ms,
-        online: true,
-        fault_domain: FaultDomain::Healthy,
-        router_healthy: true,
-        verdict_text: "Waiting for first probe tick.".to_owned(),
-        chain: vec![
-            ChainNode {
-                id: ChainNodeId::Device,
-                label: "Your Device".to_owned(),
-                status: ChainNodeStatus::Unknown,
-                endpoint: None,
-                rtt_ms: None,
-                detail: "awaiting probe".to_owned(),
-            },
-            ChainNode {
-                id: ChainNodeId::Router,
-                label: "Router".to_owned(),
-                status: ChainNodeStatus::Unknown,
-                endpoint: None,
-                rtt_ms: None,
-                detail: "awaiting probe".to_owned(),
-            },
-            ChainNode {
-                id: ChainNodeId::IspLine,
-                label: "ISP Line".to_owned(),
-                status: ChainNodeStatus::Unknown,
-                endpoint: None,
-                rtt_ms: None,
-                detail: "awaiting probe".to_owned(),
-            },
-            ChainNode {
-                id: ChainNodeId::Internet,
-                label: "Internet".to_owned(),
-                status: ChainNodeStatus::Unknown,
-                endpoint: None,
-                rtt_ms: None,
-                detail: "awaiting probe".to_owned(),
-            },
-            ChainNode {
-                id: ChainNodeId::Dns,
-                label: "DNS".to_owned(),
-                status: ChainNodeStatus::Unknown,
-                endpoint: None,
-                rtt_ms: None,
-                detail: "awaiting probe".to_owned(),
-            },
-        ],
-        readiness: grade_activities(&raw_snap, FaultDomain::Healthy, &BlameThresholds::default()),
-        anycast_ms: None,
-        anycast_jitter_ms: None,
-        anycast_loss_pct: 0.0,
-        anycast_results: Vec::new(),
-        dns: DnsComparison {
-            sys_dns_ms: None,
-            sys_dns_failed: false,
-            direct_dns_ms: None,
-            direct_dns_failed: false,
-            delta_ms: None,
-        },
-        node: NodeMetadata {
-            mode,
-            version: VERSION.to_owned(),
-            uptime_s,
-            interface_name: None,
-            link_type: LinkType::Unknown,
-            dns_servers: Vec::new(),
-        },
-    }
-}
-
 fn error_response(status: StatusCode, code: &str, message: &str) -> Response {
     (
         status,
@@ -821,7 +690,7 @@ mod tests {
     use crate::auth::generate_token;
     use crate::contracts::{DossierResponse, VerifyResponse};
     use crate::model::{
-        ActivityReadiness, BlameVerdict, MomentTag, NewProbeSample, ReadinessGrade,
+        ActivityReadiness, BlameVerdict, LinkType, MomentTag, NewProbeSample, ReadinessGrade,
     };
 
     fn seeded_state(auth: AuthMode) -> ApiState {
@@ -1077,7 +946,7 @@ mod tests {
         tokio::time::sleep(Duration::from_millis(40)).await;
         assert_eq!(state.subscriber_count(), 1);
 
-        let snap = empty_snapshot(NodeMode::Daemon, 5);
+        let snap = SnapshotResponse::empty(NodeMode::Daemon, 5);
         state.publish_snapshot(snap);
 
         let mut body = String::new();
@@ -1101,5 +970,84 @@ mod tests {
         assert_eq!(state.subscriber_count(), 0);
 
         server.abort();
+    }
+
+    #[test]
+    fn downsample_timeline_preserves_spike_and_bounds_count() {
+        let mut points: Vec<TimelinePoint> = (0..2_000)
+            .map(|i| TimelinePoint {
+                ts_ms: 1_700_000_000_000 + i * 5_000,
+                fault_domain: FaultDomain::Healthy,
+                gateway_ms: Some(1.5),
+                isp_hop_ms: Some(9.0),
+                anycast_ms: Some(20.0),
+                anycast_jitter_ms: Some(1.0),
+                anycast_loss_pct: 0.0,
+                sys_dns_ms: Some(18.0),
+                direct_dns_ms: Some(15.0),
+            })
+            .collect();
+        let small = downsample_timeline_points(points[..100].to_vec(), MAX_TIMELINE_POINTS);
+        assert_eq!(small.len(), 100);
+
+        points[1_234].fault_domain = FaultDomain::IspAccess;
+        points[1_234].anycast_ms = Some(180.0);
+        points[1_234].anycast_loss_pct = 66.7;
+
+        let reduced = downsample_timeline_points(points, MAX_TIMELINE_POINTS);
+        assert!(reduced.len() <= MAX_TIMELINE_POINTS);
+        assert!(reduced.iter().any(|p| {
+            p.fault_domain == FaultDomain::IspAccess
+                && p.anycast_ms.is_some_and(|ms| ms >= 180.0)
+                && p.anycast_loss_pct >= 66.7
+        }));
+    }
+
+    #[test]
+    fn build_timeline_response_keeps_raw_sample_count_when_downsampling() {
+        let mut store = Store::open_in_memory().unwrap();
+        let now_ms = 1_700_100_000_000;
+        let base_ts = now_ms - 2_000 * 1_000;
+        for i in 0..2_000i64 {
+            let is_spike = i == 1_000;
+            let domain = if is_spike {
+                FaultDomain::IspAccess
+            } else {
+                FaultDomain::Healthy
+            };
+            let sample = NewProbeSample {
+                ts_ms: base_ts + i * 1_000,
+                fault_domain: domain,
+                link_type: LinkType::Ethernet,
+                gateway_ip: Some("192.168.1.1".to_owned()),
+                gateway_ms: Some(1.2),
+                gateway_lost: false,
+                isp_hop_ip: Some("10.0.0.1".to_owned()),
+                isp_hop_ms: Some(if is_spike { 180.0 } else { 8.0 }),
+                isp_hop_lost: false,
+                anycast_ms: Some(if is_spike { 180.0 } else { 20.0 }),
+                anycast_jitter_ms: Some(1.0),
+                anycast_loss_pct: if is_spike { 66.7 } else { 0.0 },
+                sys_dns_ms: Some(15.0),
+                direct_dns_ms: Some(12.0),
+                verdict_text: if is_spike { "ISP spike" } else { "Healthy" }.to_owned(),
+            };
+            let verdict = BlameVerdict {
+                fault_domain: domain,
+                router_healthy: true,
+                verdict_text: sample.verdict_text.clone(),
+                readiness: ActivityReadiness {
+                    video_calls: ReadinessGrade::Smooth,
+                    gaming: ReadinessGrade::Smooth,
+                    streaming: ReadinessGrade::Smooth,
+                    browsing: ReadinessGrade::Smooth,
+                },
+            };
+            store.record_probe(&sample, &verdict).unwrap();
+        }
+        let tl = build_timeline_response(&store, TimeWindow::OneHour, now_ms).unwrap();
+        assert_eq!(tl.percentiles.sample_count, 2_000);
+        assert!(tl.points.len() <= MAX_TIMELINE_POINTS);
+        assert!(tl.points.iter().any(|p| p.fault_domain == FaultDomain::IspAccess));
     }
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
 import type {
   FaultDomain,
   TimelinePoint,
@@ -8,9 +9,11 @@ import type {
 } from "../types/api";
 import {
   formatClockTime,
+  formatClockTimeWithSeconds,
   formatDateTime,
   formatFaultDomain,
   formatMomentTag,
+  formatMs,
   formatWindow,
 } from "../lib/format";
 import { PinIcon } from "./Icons";
@@ -67,19 +70,47 @@ function buildLinePath(
   return d.trim();
 }
 
+function buildIsolatedDots(
+  points: TimelinePoint[],
+  accessor: (p: TimelinePoint) => number | null,
+  xForTs: (tsMs: number) => number,
+  yForMs: (ms: number) => number,
+): { x: number; y: number; tsMs: number }[] {
+  const isValid = (idx: number): boolean => {
+    if (idx < 0 || idx >= points.length) {
+      return false;
+    }
+    const val = accessor(points[idx]);
+    return val !== null && Number.isFinite(val) && val >= 0;
+  };
+  const dots: { x: number; y: number; tsMs: number }[] = [];
+  for (let i = 0; i < points.length; i += 1) {
+    if (isValid(i) && !isValid(i - 1) && !isValid(i + 1)) {
+      const value = accessor(points[i]) as number;
+      const x = xForTs(points[i].ts_ms);
+      const y = yForMs(value);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        dots.push({ x, y, tsMs: points[i].ts_ms });
+      }
+    }
+  }
+  return dots;
+}
+
 export interface SeismographProps {
   timeline: TimelineResponse | null;
   windowRange: TimeWindow;
   onWindowChange: (next: TimeWindow) => void;
 }
 
-/** Explicit-height latency seismograph with outage bands and clickable lag-moment pins. */
+/** Explicit-height latency seismograph with outage bands, pointer/keyboard scrubber, and moment pins. */
 export function Seismograph({
   timeline,
   windowRange,
   onWindowChange,
 }: SeismographProps) {
   const [selectedMomentId, setSelectedMomentId] = useState<number | null>(null);
+  const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
 
   const points = timeline?.points ?? [];
   const outageBands = timeline?.outage_bands ?? [];
@@ -88,25 +119,32 @@ export function Seismograph({
     moments.find((m) => m.id === selectedMomentId) ?? null;
 
   const hasPoints = points.length > 0;
+  const activeIndex =
+    hasPoints && inspectedIndex !== null
+      ? Math.max(0, Math.min(points.length - 1, inspectedIndex))
+      : null;
+  const activePoint = activeIndex !== null ? points[activeIndex] : null;
+  const latestPoint = hasPoints ? points[points.length - 1] : null;
+
   let minTs = timeline?.start_ts_ms ?? 0;
   let maxTs = timeline?.end_ts_ms ?? 0;
+  let rawMaxRtt = 0;
   if (hasPoints) {
-    const ptMin = Math.min(...points.map((p) => p.ts_ms));
-    const ptMax = Math.max(...points.map((p) => p.ts_ms));
+    let ptMin = points[0].ts_ms;
+    let ptMax = points[0].ts_ms;
+    for (const p of points) {
+      if (p.ts_ms < ptMin) ptMin = p.ts_ms;
+      if (p.ts_ms > ptMax) ptMax = p.ts_ms;
+      for (const v of [p.anycast_ms, p.gateway_ms, p.isp_hop_ms]) {
+        if (v !== null && Number.isFinite(v) && v > rawMaxRtt) {
+          rawMaxRtt = v;
+        }
+      }
+    }
     minTs = Math.min(minTs, ptMin);
     maxTs = Math.max(maxTs, ptMax);
   }
   const timeSpan = maxTs > minTs ? maxTs - minTs : 1;
-
-  const numericRtts: number[] = [];
-  for (const p of points) {
-    for (const v of [p.anycast_ms, p.gateway_ms, p.isp_hop_ms]) {
-      if (v !== null && Number.isFinite(v) && v >= 0) {
-        numericRtts.push(v);
-      }
-    }
-  }
-  const rawMaxRtt = numericRtts.length > 0 ? Math.max(...numericRtts) : 0;
   const maxRtt = rawMaxRtt > 0 ? Math.ceil(rawMaxRtt * 1.15) : 50;
 
   const xForTs = (tsMs: number): number => {
@@ -127,11 +165,62 @@ export function Seismograph({
   const anycastPath = buildLinePath(points, (p) => p.anycast_ms, xForTs, yForMs);
   const gatewayPath = buildLinePath(points, (p) => p.gateway_ms, xForTs, yForMs);
   const ispPath = buildLinePath(points, (p) => p.isp_hop_ms, xForTs, yForMs);
+  const anycastDots = buildIsolatedDots(points, (p) => p.anycast_ms, xForTs, yForMs);
+  const gatewayDots = buildIsolatedDots(points, (p) => p.gateway_ms, xForTs, yForMs);
+  const ispDots = buildIsolatedDots(points, (p) => p.isp_hop_ms, xForTs, yForMs);
   const yTicks = [0, Math.round(maxRtt / 2), maxRtt];
 
   const selectedVerdict = selectedMoment
     ? parseVerdictSnapshot(selectedMoment.verdict_snapshot_json)
     : null;
+
+  function handlePointerMove(event: PointerEvent<SVGSVGElement>) {
+    if (!hasPoints) {
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) {
+      return;
+    }
+    const svgX = ((event.clientX - rect.left) / rect.width) * CHART_WIDTH;
+    const clampedX = Math.max(PAD_LEFT, Math.min(PAD_LEFT + PLOT_WIDTH, svgX));
+    const targetTs = minTs + ((clampedX - PAD_LEFT) / PLOT_WIDTH) * timeSpan;
+    let bestIdx = 0;
+    let bestDist = Math.abs(points[0].ts_ms - targetTs);
+    for (let i = 1; i < points.length; i += 1) {
+      const dist = Math.abs(points[i].ts_ms - targetTs);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    setInspectedIndex(bestIdx);
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (!hasPoints) {
+      return;
+    }
+    if (event.key === "ArrowRight") {
+      event.preventDefault();
+      setInspectedIndex((prev) =>
+        prev === null ? points.length - 1 : Math.min(points.length - 1, prev + 1),
+      );
+    } else if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      setInspectedIndex((prev) =>
+        prev === null ? points.length - 1 : Math.max(0, prev - 1),
+      );
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      setInspectedIndex(0);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      setInspectedIndex(points.length - 1);
+    } else if (event.key === "Escape") {
+      setInspectedIndex(null);
+    }
+  }
 
   return (
     <section className="lp-surface p-5 flex flex-col gap-4" aria-label="Latency seismograph">
@@ -158,7 +247,18 @@ export function Seismograph({
         </div>
       </div>
 
-      <div className="seismograph-stage">
+      <div
+        className="seismograph-stage"
+        tabIndex={hasPoints ? 0 : undefined}
+        role={hasPoints ? "group" : undefined}
+        aria-label={
+          hasPoints
+            ? "Interactive latency timeline. Use Left and Right arrow keys to inspect samples."
+            : undefined
+        }
+        onKeyDown={handleKeyDown}
+        onBlur={() => setInspectedIndex(null)}
+      >
         {!hasPoints ? (
           <div className="h-full flex items-center justify-center px-4 text-sm text-ink-muted text-center">
             No probe samples in this window yet.
@@ -170,9 +270,12 @@ export function Seismograph({
             className="w-full h-full block"
             role="img"
             aria-label="Latency over time across Anycast, ISP hop, and Router layers"
+            onPointerMove={handlePointerMove}
+            onPointerLeave={() => setInspectedIndex(null)}
           >
-            {yTicks.map((tick) => {
+            {yTicks.map((tick, tickIdx) => {
               const y = yForMs(tick);
+              const tickLabel = tickIdx === yTicks.length - 1 ? `${tick} ms` : String(tick);
               return (
                 <g key={tick}>
                   <line
@@ -184,14 +287,14 @@ export function Seismograph({
                     strokeWidth={1}
                   />
                   <text
-                    x={PAD_LEFT - 8}
+                    x={PAD_LEFT - 6}
                     y={y + 4}
                     textAnchor="end"
                     fill="var(--ink-muted)"
-                    fontSize={11}
+                    fontSize={10}
                     fontFamily="var(--font-mono)"
                   >
-                    {tick}
+                    {tickLabel}
                   </text>
                 </g>
               );
@@ -241,14 +344,33 @@ export function Seismograph({
               />
             )}
 
-            {points.length === 1 && points[0].anycast_ms !== null && (
+            {ispDots.map((dot) => (
               <circle
-                cx={xForTs(points[0].ts_ms)}
-                cy={yForMs(points[0].anycast_ms)}
+                key={`isp-${dot.tsMs}`}
+                cx={dot.x}
+                cy={dot.y}
+                r={2.8}
+                fill="var(--series-isp)"
+              />
+            ))}
+            {gatewayDots.map((dot) => (
+              <circle
+                key={`gw-${dot.tsMs}`}
+                cx={dot.x}
+                cy={dot.y}
+                r={2.8}
+                fill="var(--series-gateway)"
+              />
+            ))}
+            {anycastDots.map((dot) => (
+              <circle
+                key={`any-${dot.tsMs}`}
+                cx={dot.x}
+                cy={dot.y}
                 r={3.5}
                 fill="var(--series-anycast)"
               />
-            )}
+            ))}
 
             {moments.map((moment) => {
               const x = xForTs(moment.ts_ms);
@@ -276,6 +398,50 @@ export function Seismograph({
               );
             })}
 
+            {activePoint && (
+              <g data-crosshair="true" pointerEvents="none">
+                <line
+                  x1={xForTs(activePoint.ts_ms)}
+                  y1={PAD_TOP}
+                  x2={xForTs(activePoint.ts_ms)}
+                  y2={PAD_TOP + PLOT_HEIGHT}
+                  stroke="var(--ink-muted)"
+                  strokeWidth={1.25}
+                  strokeDasharray="3 2"
+                />
+                {activePoint.isp_hop_ms !== null && (
+                  <circle
+                    cx={xForTs(activePoint.ts_ms)}
+                    cy={yForMs(activePoint.isp_hop_ms)}
+                    r={3.5}
+                    fill="var(--series-isp)"
+                    stroke="var(--panel)"
+                    strokeWidth={1.5}
+                  />
+                )}
+                {activePoint.gateway_ms !== null && (
+                  <circle
+                    cx={xForTs(activePoint.ts_ms)}
+                    cy={yForMs(activePoint.gateway_ms)}
+                    r={3.5}
+                    fill="var(--series-gateway)"
+                    stroke="var(--panel)"
+                    strokeWidth={1.5}
+                  />
+                )}
+                {activePoint.anycast_ms !== null && (
+                  <circle
+                    cx={xForTs(activePoint.ts_ms)}
+                    cy={yForMs(activePoint.anycast_ms)}
+                    r={4}
+                    fill="var(--series-anycast)"
+                    stroke="var(--panel)"
+                    strokeWidth={1.5}
+                  />
+                )}
+              </g>
+            )}
+
             <text
               x={PAD_LEFT}
               y={CHART_HEIGHT - 8}
@@ -296,6 +462,28 @@ export function Seismograph({
               {formatClockTime(maxTs)}
             </text>
           </svg>
+        )}
+      </div>
+
+      <div
+        className="min-h-[24px] flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-ink-muted tabular-nums"
+        aria-live="polite"
+        data-readout="true"
+      >
+        {activePoint ? (
+          <span>
+            Inspecting {formatClockTimeWithSeconds(activePoint.ts_ms)} | Anycast{" "}
+            {formatMs(activePoint.anycast_ms)} | Router {formatMs(activePoint.gateway_ms)} | ISP{" "}
+            {formatMs(activePoint.isp_hop_ms)} | Loss {activePoint.anycast_loss_pct.toFixed(1)}%
+          </span>
+        ) : latestPoint ? (
+          <span>
+            Latest {formatClockTimeWithSeconds(latestPoint.ts_ms)} | Anycast{" "}
+            {formatMs(latestPoint.anycast_ms)} | Router {formatMs(latestPoint.gateway_ms)} | ISP{" "}
+            {formatMs(latestPoint.isp_hop_ms)} | Loss {latestPoint.anycast_loss_pct.toFixed(1)}%
+          </span>
+        ) : (
+          <span>Hover or focus chart with arrow keys to inspect individual samples.</span>
         )}
       </div>
 

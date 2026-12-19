@@ -12,6 +12,7 @@ import {
   formatFaultDomain,
   formatMs,
   formatPct,
+  formatSignedMs,
   truncateHash,
 } from "../lib/format";
 import type { ConnectionMode, NodeConfig } from "../lib/client";
@@ -149,6 +150,28 @@ export function ForensicPanel({
             <span>Average loss: {formatPct(percentiles?.avg_loss_pct)}</span>
             <span>Uptime: {formatPct(percentiles?.uptime_pct)}</span>
           </div>
+          {snapshot && snapshot.anycast_results.length > 0 && (
+            <div className="border-t border-hairline pt-3 flex flex-col gap-2">
+              <span className="text-xs font-medium text-ink-muted">Anycast quorum</span>
+              <div className="flex flex-wrap gap-2">
+                {snapshot.anycast_results.map((res) => (
+                  <span
+                    key={res.target}
+                    className={
+                      res.reachable && res.rtt_ms !== null
+                        ? "lp-badge lp-badge-success tabular-nums"
+                        : "lp-badge lp-badge-danger tabular-nums"
+                    }
+                  >
+                    <span className="font-mono">{res.target}</span>
+                    <span>
+                      {res.reachable && res.rtt_ms !== null ? formatMs(res.rtt_ms) : "Timeout"}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="lp-surface p-5 flex flex-col gap-3">
@@ -174,7 +197,7 @@ export function ForensicPanel({
             <div className="lp-sunken p-3 flex flex-col gap-1">
               <span className="text-xs text-ink-muted">Delta</span>
               <data className="text-lg font-semibold text-ink tabular-nums">
-                {formatMs(snapshot?.dns.delta_ms)}
+                {formatSignedMs(snapshot?.dns.delta_ms)}
               </data>
             </div>
           </div>

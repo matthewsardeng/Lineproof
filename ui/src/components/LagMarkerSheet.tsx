@@ -140,7 +140,7 @@ export function LagMarkerSheet({
                 <button
                   key={option}
                   type="button"
-                  className="lp-seg-btn pressable"
+                  className="lp-tag-btn pressable"
                   aria-pressed={tag === option}
                   onClick={() => setTag(option)}
                 >

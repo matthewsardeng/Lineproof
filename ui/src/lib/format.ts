@@ -77,6 +77,32 @@ export function formatMs(value: number | null | undefined): string {
   return `${value.toFixed(1)} ms`;
 }
 
+/** Formats a signed millisecond delta with an explicit `+` sign for positive values. */
+export function formatSignedMs(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "N/A";
+  }
+  const rounded = Number(value.toFixed(1));
+  if (rounded === 0) {
+    return "0.0 ms";
+  }
+  return rounded > 0 ? `+${rounded.toFixed(1)} ms` : `${rounded.toFixed(1)} ms`;
+}
+
+/** Formats a UTC millisecond timestamp as local HH:MM:SS clock time. */
+export function formatClockTimeWithSeconds(tsMs: number): string {
+  const date = new Date(tsMs);
+  if (Number.isNaN(date.getTime())) {
+    return "N/A";
+  }
+  return date.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
 /** Formats a percentage value with one decimal place. */
 export function formatPct(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {

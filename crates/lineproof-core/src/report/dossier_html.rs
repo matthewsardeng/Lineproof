@@ -377,6 +377,7 @@ pub fn render_dossier_html(input: &DossierHtmlInput<'_>) -> String {
     .chart-frame {{
       margin-top: 8px;
       border: 1px solid var(--hairline);
+      border-radius: 8px;
       background: var(--paper-subtle);
       padding: 8px 0 4px;
     }}
@@ -724,6 +725,8 @@ fn render_timeline_svg(
     svg
 }
 
+const MAX_SVG_POINTS: usize = 680;
+
 fn append_series<F, X, Y>(
     svg: &mut String,
     samples: &[ProbeSample],
@@ -737,13 +740,33 @@ fn append_series<F, X, Y>(
     X: Fn(i64) -> f64,
     Y: Fn(f64) -> f64,
 {
-    let pts: Vec<(f64, f64)> = samples
+    let raw_pts: Vec<(f64, f64)> = samples
         .iter()
         .filter_map(|s| {
             let v = extractor(s).filter(|ms| ms.is_finite() && *ms >= 0.0)?;
             Some((x_for(s.ts_ms), y_for(v)))
         })
         .collect();
+
+    let pts: Vec<(f64, f64)> = if raw_pts.len() > MAX_SVG_POINTS {
+        let len = raw_pts.len();
+        (0..MAX_SVG_POINTS)
+            .map(|bucket_idx| {
+                let start = bucket_idx * len / MAX_SVG_POINTS;
+                let end = ((bucket_idx + 1) * len / MAX_SVG_POINTS)
+                    .max(start + 1)
+                    .min(len);
+                // Minimum SVG y corresponds to the highest latency spike inside the bucket.
+                raw_pts[start..end]
+                    .iter()
+                    .copied()
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .expect("bucket slice is non-empty")
+            })
+            .collect()
+    } else {
+        raw_pts
+    };
 
     if pts.len() == 1 {
         let (x, y) = pts[0];
@@ -957,5 +980,78 @@ mod tests {
         assert!(!html.contains("\n        height: 1123px;"));
         assert!(html.contains("\n        height: auto;"));
         assert!(html.contains("Integrity Proof: SHA-256 ledger head abcdef"));
+    }
+
+    #[test]
+    fn dossier_html_downsamples_large_series_and_preserves_peak_spike() {
+        let mut samples: Vec<ProbeSample> = (0..2_000i64)
+            .map(|i| ProbeSample {
+                id: i + 1,
+                ts_ms: i * 1_000,
+                fault_domain: FaultDomain::Healthy,
+                link_type: LinkType::Ethernet,
+                gateway_ip: Some("[REDACTED-IP]".to_owned()),
+                gateway_ms: Some(1.5),
+                gateway_lost: false,
+                isp_hop_ip: Some("[REDACTED-IP]".to_owned()),
+                isp_hop_ms: Some(8.0),
+                isp_hop_lost: false,
+                anycast_ms: Some(20.0),
+                anycast_jitter_ms: Some(1.0),
+                anycast_loss_pct: 0.0,
+                sys_dns_ms: Some(15.0),
+                direct_dns_ms: Some(12.0),
+                verdict_text: "Healthy".to_owned(),
+            })
+            .collect();
+        samples[999].anycast_ms = Some(250.0);
+
+        let html = render_dossier_html(&DossierHtmlInput {
+            isp_name: Some("Test ISP"),
+            window: TimeWindow::OneHour,
+            generated_at_ms: 2_000_000,
+            window_start_ms: 0,
+            window_end_ms: 2_000_000,
+            redacted: true,
+            samples: &samples,
+            incidents: &[],
+            moments: &[],
+            percentiles: &PercentileSummary {
+                sample_count: 2_000,
+                p50_ms: Some(20.0),
+                p95_ms: Some(20.0),
+                p99_ms: Some(20.0),
+                avg_loss_pct: 0.0,
+                uptime_pct: 99.95,
+            },
+            proration: None,
+            support_script: "Summary",
+            ledger_fingerprint: "abcdef",
+            entries_checked: 0,
+        });
+
+        let mut poly_count = 0usize;
+        let mut saw_peak_y = false;
+        for chunk in html.split("<polyline points=\"").skip(1) {
+            poly_count += 1;
+            let pts_str = chunk.split('"').next().unwrap_or("");
+            let pts: Vec<&str> = pts_str.split_whitespace().collect();
+            assert!(
+                pts.len() <= 680,
+                "expected <= 680 polyline points, got {}",
+                pts.len()
+            );
+            for pt in pts {
+                if let Some((_, y_str)) = pt.split_once(',') {
+                    if let Ok(y) = y_str.parse::<f64>() {
+                        if y <= 35.0 {
+                            saw_peak_y = true;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(poly_count, 3);
+        assert!(saw_peak_y, "expected peak spike near top of SVG plot");
     }
 }

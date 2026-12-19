@@ -89,6 +89,60 @@ const WINDOW_DURATION_MS: Record<TimeWindow, number> = {
   "30d": 30 * 24 * 60 * 60 * 1000,
 };
 
+const MAX_TIMELINE_POINTS = 720;
+
+/** Appends a live snapshot tick into the active timeline while deduplicating, trimming, and bounding length. */
+export function appendSnapshotToTimeline(
+  timeline: TimelineResponse | null,
+  snapshot: SnapshotResponse,
+): TimelineResponse | null {
+  if (!timeline) {
+    return null;
+  }
+  const existingLast = timeline.points[timeline.points.length - 1];
+  if (existingLast && existingLast.ts_ms === snapshot.ts_ms) {
+    return timeline;
+  }
+  if (timeline.points.some((p) => p.ts_ms === snapshot.ts_ms)) {
+    return timeline;
+  }
+
+  const routerNode = snapshot.chain.find((n) => n.id === "router");
+  const ispNode = snapshot.chain.find((n) => n.id === "isp_line");
+  const nextPoint: TimelinePoint = {
+    ts_ms: snapshot.ts_ms,
+    fault_domain: snapshot.fault_domain,
+    gateway_ms: routerNode ? routerNode.rtt_ms : null,
+    isp_hop_ms: ispNode ? ispNode.rtt_ms : null,
+    anycast_ms: snapshot.anycast_ms,
+    anycast_jitter_ms: snapshot.anycast_jitter_ms,
+    anycast_loss_pct: snapshot.anycast_loss_pct,
+    sys_dns_ms: snapshot.dns.sys_dns_ms,
+    direct_dns_ms: snapshot.dns.direct_dns_ms,
+  };
+
+  const endTsMs = Math.max(timeline.end_ts_ms, snapshot.ts_ms);
+  const startTsMs = endTsMs - WINDOW_DURATION_MS[timeline.window];
+  const merged = [...timeline.points, nextPoint]
+    .filter((p) => p.ts_ms >= startTsMs)
+    .sort((a, b) => a.ts_ms - b.ts_ms);
+  const bounded =
+    merged.length > MAX_TIMELINE_POINTS
+      ? merged.slice(merged.length - MAX_TIMELINE_POINTS)
+      : merged;
+
+  return {
+    ...timeline,
+    start_ts_ms: startTsMs,
+    end_ts_ms: endTsMs,
+    points: bounded,
+    percentiles: {
+      ...timeline.percentiles,
+      sample_count: timeline.percentiles.sample_count + 1,
+    },
+  };
+}
+
 const INITIAL_RETRY_MS = 1000;
 const MAX_RETRY_MS = 15000;
 

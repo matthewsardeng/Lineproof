@@ -1,5 +1,10 @@
 import type { ChainNode, ChainNodeId, ChainNodeStatus, FaultDomain, SnapshotResponse } from "../types/api";
-import { formatChainStatus, formatFaultDomain, formatMs } from "../lib/format";
+import {
+  formatChainStatus,
+  formatClockTimeWithSeconds,
+  formatFaultDomain,
+  formatMs,
+} from "../lib/format";
 import {
   AlertTriangleIcon,
   CheckCircleIcon,
@@ -201,6 +206,7 @@ export function FaultChain({
             <span>Anycast {formatMs(snapshot.anycast_ms)}</span>
             <span>Jitter {formatMs(snapshot.anycast_jitter_ms)}</span>
             <span>Loss {snapshot.anycast_loss_pct.toFixed(1)}%</span>
+            <span>Updated {formatClockTimeWithSeconds(snapshot.ts_ms)}</span>
           </div>
         </div>
 
@@ -208,40 +214,54 @@ export function FaultChain({
           {snapshot.verdict_text}
         </h1>
 
-        <ol className="lp-chain-grid m-0 p-0 list-none" aria-label="Connection path">
-          {orderedNodes.map((node) => (
-            <li
-              key={node.id}
-              data-node-id={node.id}
-              className="flex flex-col gap-2 py-3 px-3 rounded-[var(--radius-inner)] bg-panel-sunken"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-2 text-sm font-semibold text-ink min-w-0">
-                  <span className="text-ink-muted shrink-0">{nodeIcon(node.id)}</span>
-                  <span className="truncate">{node.label}</span>
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={statusBadgeClass(node.status)}>
-                  {statusIcon(node.status)}
-                  <span>{formatChainStatus(node.status)}</span>
-                </span>
-                {node.rtt_ms !== null && (
-                  <span className="text-xs font-medium text-ink tabular-nums">
-                    {formatMs(node.rtt_ms)}
+        <ol className="lp-chain-strip m-0 p-0 list-none" aria-label="Connection path">
+          {orderedNodes.map((node, idx) => {
+            const stateClass =
+              node.status === "down"
+                ? " lp-chain-node-down"
+                : node.status === "degraded"
+                  ? " lp-chain-node-degraded"
+                  : "";
+            return (
+              <li
+                key={node.id}
+                data-node-id={node.id}
+                className={`lp-chain-node${stateClass}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-sm font-semibold text-ink min-w-0">
+                    <span className="text-ink-muted shrink-0">{nodeIcon(node.id)}</span>
+                    <span className="truncate">{node.label}</span>
                   </span>
-                )}
-              </div>
-              <div className="flex flex-col gap-0.5 min-w-0">
-                {node.endpoint && (
-                  <span className="text-xs font-mono text-ink-muted truncate">
-                    {node.endpoint}
+                  <span
+                    className="text-xs font-mono text-ink-muted tabular-nums shrink-0"
+                    aria-hidden="true"
+                  >
+                    0{idx + 1}
                   </span>
-                )}
-                <span className="text-xs text-ink-muted">{node.detail}</span>
-              </div>
-            </li>
-          ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={statusBadgeClass(node.status)}>
+                    {statusIcon(node.status)}
+                    <span>{formatChainStatus(node.status)}</span>
+                  </span>
+                  {node.rtt_ms !== null && (
+                    <span className="text-xs font-medium text-ink tabular-nums">
+                      {formatMs(node.rtt_ms)}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  {node.endpoint && (
+                    <span className="text-xs font-mono text-ink-muted truncate">
+                      {node.endpoint}
+                    </span>
+                  )}
+                  <span className="text-xs text-ink-muted">{node.detail}</span>
+                </div>
+              </li>
+            );
+          })}
         </ol>
       </div>
     </section>

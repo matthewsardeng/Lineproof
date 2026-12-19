@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { MouseEvent, RefObject } from "react";
+import type { FormEvent, MouseEvent, RefObject } from "react";
 import type { DossierRequest, DossierResponse, TimeWindow } from "../types/api";
 import { formatWindow, truncateHash } from "../lib/format";
 import {
@@ -8,6 +8,7 @@ import {
   CopyIcon,
   DocumentIcon,
   DownloadIcon,
+  PrinterIcon,
   RefreshIcon,
   ShieldIcon,
 } from "./Icons";
@@ -50,6 +51,8 @@ export function DossierSheet({
   const ispNameId = useId();
   const wasOpenRef = useRef(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeGenControllerRef = useRef<AbortController | null>(null);
+  const requestSeqRef = useRef(0);
 
   const [windowRange, setWindowRange] = useState<TimeWindow>(initialWindow);
   const [redact, setRedact] = useState(true);
@@ -107,28 +110,30 @@ export function DossierSheet({
       feeRaw: string,
       currencyRaw: string,
       ispRaw: string,
-      signal?: AbortSignal,
     ) => {
       const built = buildRequest(nextWindow, nextRedact, feeRaw, currencyRaw, ispRaw);
       if (!built.ok) {
         setError(built.error);
         return;
       }
+      activeGenControllerRef.current?.abort();
+      const controller = new AbortController();
+      activeGenControllerRef.current = controller;
+      const reqId = ++requestSeqRef.current;
+
       setError(null);
       setLoading(true);
       try {
-        const result = signal
-          ? await onGenerate(built.req, signal)
-          : await onGenerate(built.req);
-        if (!signal?.aborted) {
+        const result = await onGenerate(built.req, controller.signal);
+        if (!controller.signal.aborted && requestSeqRef.current === reqId) {
           setDossier(result);
         }
       } catch (err) {
-        if (!signal?.aborted) {
+        if (!controller.signal.aborted && requestSeqRef.current === reqId) {
           setError(err instanceof Error ? err.message : "Could not generate dossier.");
         }
       } finally {
-        if (!signal?.aborted) {
+        if (requestSeqRef.current === reqId) {
           setLoading(false);
         }
       }
@@ -160,15 +165,18 @@ export function DossierSheet({
     if (!open) {
       return;
     }
-    const controller = new AbortController();
-    void runGenerate(initialWindow, redact, monthlyFeeText, currency, ispName, controller.signal);
-    return () => controller.abort();
+    void runGenerate(initialWindow, redact, monthlyFeeText, currency, ispName);
+    return () => {
+      activeGenControllerRef.current?.abort();
+      activeGenControllerRef.current = null;
+    };
     // Only auto-refresh when sheet opens; window/redaction handlers trigger explicit updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   useEffect(() => {
     return () => {
+      activeGenControllerRef.current?.abort();
       if (copyTimerRef.current !== null) {
         clearTimeout(copyTimerRef.current);
       }
@@ -206,6 +214,49 @@ export function DossierSheet({
     } catch {
       setError("Clipboard access denied. Select and copy the script manually.");
     }
+  }
+
+  function handleProrationSubmit(event: FormEvent) {
+    event.preventDefault();
+    void runGenerate(windowRange, redact, monthlyFeeText, currency, ispName);
+  }
+
+  function handlePrintDossier() {
+    if (!dossier) {
+      return;
+    }
+    const iframe = document.createElement("iframe");
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.setAttribute("sandbox", "allow-same-origin allow-modals");
+    iframe.style.position = "fixed";
+    iframe.style.right = "0";
+    iframe.style.bottom = "0";
+    iframe.style.width = "0";
+    iframe.style.height = "0";
+    iframe.style.border = "0";
+    document.body.appendChild(iframe);
+
+    const cleanup = () => {
+      window.setTimeout(() => iframe.remove(), 500);
+    };
+    iframe.onload = () => {
+      try {
+        const win = iframe.contentWindow;
+        if (!win) {
+          setError("Could not open print preview. Download the A4 HTML/PDF file instead.");
+          cleanup();
+          return;
+        }
+        win.addEventListener("afterprint", cleanup, { once: true });
+        win.focus();
+        win.print();
+        cleanup();
+      } catch {
+        setError("Print preview unavailable. Download the A4 HTML/PDF file instead.");
+        cleanup();
+      }
+    };
+    iframe.srcdoc = dossier.html;
   }
 
   const stamp = dossier ? `${dossier.window}-${dossier.redacted ? "redacted" : "full"}` : "draft";
@@ -273,7 +324,7 @@ export function DossierSheet({
             </button>
           </div>
 
-          <div className="lp-sunken p-4 flex flex-col gap-3">
+          <form className="lp-sunken p-4 flex flex-col gap-3" noValidate onSubmit={handleProrationSubmit}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-ink m-0">Bill proration calculator</h3>
               <span className="text-xs text-ink-muted">Optional</span>
@@ -342,16 +393,14 @@ export function DossierSheet({
                 </span>
               )}
               <button
-                type="button"
+                type="submit"
                 className="lp-btn pressable"
-                onClick={() => void runGenerate(windowRange, redact, monthlyFeeText, currency, ispName)}
-                disabled={loading}
               >
                 <RefreshIcon size={16} />
                 <span>{loading ? "Refreshing..." : "Refresh dossier"}</span>
               </button>
             </div>
-          </div>
+          </form>
 
           {error && (
             <p role="alert" className="text-sm text-danger m-0">
@@ -364,7 +413,7 @@ export function DossierSheet({
               <span className="text-sm font-medium text-stage-ink">ISP escalation script</span>
               <button
                 type="button"
-                className="lp-btn pressable"
+                className="lp-btn lp-btn-stage pressable"
                 onClick={() => void handleCopyScript()}
                 disabled={!dossier}
               >
@@ -386,6 +435,15 @@ export function DossierSheet({
             <button
               type="button"
               className="lp-btn lp-btn-ink pressable"
+              disabled={!dossier}
+              onClick={handlePrintDossier}
+            >
+              <PrinterIcon size={16} />
+              <span>Print / Save PDF</span>
+            </button>
+            <button
+              type="button"
+              className="lp-btn pressable"
               disabled={!dossier}
               onClick={() =>
                 dossier &&
@@ -424,7 +482,7 @@ export function DossierSheet({
                 downloadTextArtifact(
                   dossier.bundle_json,
                   "application/json;charset=utf-8",
-                  `lineproof-bundle-${stamp}.json`,
+                  `lineproof-bundle-${stamp}.lineproof.json`,
                 )
               }
             >

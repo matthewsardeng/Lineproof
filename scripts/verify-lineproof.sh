@@ -129,9 +129,18 @@ base = sys.argv[1]
 
 with urllib.request.urlopen(base + "/", timeout=5) as resp:
     assert resp.status == 200, f"GET / returned {resp.status}"
+    csp = resp.headers.get("Content-Security-Policy", "")
+    assert "script-src 'self'" in csp and "frame-ancestors 'none'" in csp, f"unexpected CSP: {csp!r}"
+    assert resp.headers.get("X-Frame-Options") == "DENY", f"unexpected X-Frame-Options: {resp.headers.get('X-Frame-Options')!r}"
     html = resp.read().decode("utf-8")
     assert "Lineproof UI is not embedded" not in html, "daemon served missing-UI fallback"
     assert '<div id="root">' in html, "embedded index.html missing root mount"
+    assert 'src="/theme-init.js"' in html, "missing external theme-init.js script"
+
+with urllib.request.urlopen(base + "/theme-init.js", timeout=5) as resp:
+    assert resp.status == 200, f"GET /theme-init.js returned {resp.status}"
+    ctype = resp.headers.get("Content-Type", "")
+    assert "javascript" in ctype, f"unexpected theme-init.js content-type: {ctype!r}"
 
 with urllib.request.urlopen(base + "/api/status", timeout=5) as resp:
     assert resp.status == 200, f"GET /api/status returned {resp.status}"
@@ -389,7 +398,14 @@ async function main() {
             gradients.push(el.tagName + "." + (el.className || "").toString().slice(0, 40));
           }
         }
-        return { scrollWidth, innerWidth, theme: document.documentElement.dataset.theme, gradients };
+        const smallButtons = [];
+        for (const btn of document.querySelectorAll("button")) {
+          const rect = btn.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0 && rect.height < 43.5) {
+            smallButtons.push((btn.textContent || btn.getAttribute("aria-label") || "button").trim().slice(0, 32) + ":" + rect.height.toFixed(1));
+          }
+        }
+        return { scrollWidth, innerWidth, theme: document.documentElement.dataset.theme, gradients, smallButtons };
       })()`);
       if (metrics.scrollWidth > metrics.innerWidth) {
         throw new Error(`${label}: horizontal overflow (${metrics.scrollWidth} > ${metrics.innerWidth})`);
@@ -397,7 +413,10 @@ async function main() {
       if (metrics.gradients.length > 0) {
         throw new Error(`${label}: decorative CSS gradient found on ${metrics.gradients.join(", ")}`);
       }
-      console.log(`OK ${label}: theme=${metrics.theme} width=${metrics.innerWidth} scrollWidth=${metrics.scrollWidth} gradients=0`);
+      if (metrics.smallButtons.length > 0) {
+        throw new Error(`${label}: button(s) below 44px touch target: ${metrics.smallButtons.join(", ")}`);
+      }
+      console.log(`OK ${label}: theme=${metrics.theme} width=${metrics.innerWidth} scrollWidth=${metrics.scrollWidth} gradients=0 touchTargets>=44px`);
     }
 
     await send("Runtime.enable");
@@ -422,6 +441,23 @@ async function main() {
 
     await assertNoOverflowAndNoGradientSlop("desktop-light-1280x800");
     await screenshot("ui-desktop-light-1280x800.png");
+
+    const readSampleCount = () =>
+      evalValue(`(() => {
+        const m = document.body.innerText.match(/(\\d+)\\s+samples?\\s+in\\s+/i);
+        return m ? Number(m[1]) : 0;
+      })()`);
+    const initialSamples = await readSampleCount();
+    let liveSamples = initialSamples;
+    for (let i = 0; i < 20; i++) {
+      await delay(300);
+      liveSamples = await readSampleCount();
+      if (liveSamples > initialSamples) break;
+    }
+    if (liveSamples <= initialSamples) {
+      throw new Error(`Expected live SSE sample count to increase above ${initialSamples}, got ${liveSamples}`);
+    }
+    console.log(`OK live SSE timeline append: samples ${initialSamples} -> ${liveSamples}`);
 
     await evalValue(`document.querySelector('button[aria-label="Switch to dark theme"]').click()`);
     await delay(300);

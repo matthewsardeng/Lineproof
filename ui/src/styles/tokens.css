@@ -189,6 +189,28 @@ h1, h2, h3, h4, h5, h6, label, legend, summary {
   outline-offset: 2px;
 }
 
+.lp-skip-link {
+  position: fixed;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 50;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-control);
+  background-color: var(--ink);
+  color: var(--on-ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+  transition: transform var(--duration-press) var(--ease-out);
+}
+
+.lp-skip-link:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
 .lp-shell {
   max-width: 960px;
   margin-inline: auto;
@@ -269,6 +291,16 @@ h1, h2, h3, h4, h5, h6, label, legend, summary {
   color: var(--ink);
 }
 
+.lp-btn-stage {
+  background-color: transparent;
+  border-color: var(--stage-hairline);
+  color: var(--stage-ink);
+}
+
+.lp-btn-stage:focus-visible {
+  outline-color: var(--stage-ink);
+}
+
 .lp-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -277,6 +309,10 @@ h1, h2, h3, h4, h5, h6, label, legend, summary {
 @media (hover: hover) and (pointer: fine) {
   .lp-btn:hover:not(:disabled) {
     border-color: var(--ink);
+  }
+
+  .lp-btn-stage:hover:not(:disabled) {
+    border-color: var(--stage-ink);
   }
 
   .lp-btn-primary:hover:not(:disabled) {
@@ -317,7 +353,7 @@ h1, h2, h3, h4, h5, h6, label, legend, summary {
   align-items: center;
   justify-content: center;
   gap: var(--space-1);
-  min-height: calc(var(--touch-target) - 6px);
+  min-height: var(--touch-target);
   padding-inline: var(--space-3);
   border: 1px solid transparent;
   border-radius: var(--radius-inner);
@@ -335,6 +371,35 @@ h1, h2, h3, h4, h5, h6, label, legend, summary {
   color: var(--ink);
   border-color: var(--hairline-strong);
   font-weight: 600;
+}
+
+.lp-tag-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-target);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-control);
+  background-color: var(--panel);
+  color: var(--ink);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lp-tag-btn[aria-pressed='true'] {
+  background-color: var(--ink);
+  color: var(--on-ink);
+  border-color: var(--ink);
+  font-weight: 600;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lp-tag-btn:hover:not([aria-pressed='true']) {
+    border-color: var(--ink);
+  }
 }
 
 .lp-badge {
@@ -388,16 +453,45 @@ h1, h2, h3, h4, h5, h6, label, legend, summary {
   color: var(--ink-muted);
 }
 
-.lp-chain-grid {
+.lp-chain-strip {
   display: grid;
   grid-template-columns: 1fr;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-inner);
+  background-color: var(--panel-sunken);
+  overflow: hidden;
+}
+
+.lp-chain-node {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
+  padding: var(--space-3);
+  min-width: 0;
+}
+
+.lp-chain-node + .lp-chain-node {
+  border-block-start: 1px solid var(--hairline);
+}
+
+.lp-chain-node-down {
+  background-color: var(--danger-soft);
+  box-shadow: inset 0 2px 0 var(--danger);
+}
+
+.lp-chain-node-degraded {
+  background-color: var(--warn-soft);
+  box-shadow: inset 0 2px 0 var(--warn);
 }
 
 @media (min-width: 768px) {
-  .lp-chain-grid {
+  .lp-chain-strip {
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: var(--space-3);
+  }
+
+  .lp-chain-node + .lp-chain-node {
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--hairline);
   }
 }
 

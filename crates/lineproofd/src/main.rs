@@ -16,10 +16,11 @@ use axum::routing::get;
 use axum::Router;
 use clap::{Parser, Subcommand};
 use lineproof_core::{
-    api_router, generate_dossier, load_or_create_token, now_utc_ms, rotate_token,
-    verify_bundle_file, ApiState, AuthMode, DossierRequest, FaultDomain, MomentTag,
-    NewProbeSample, NodeMode, ProbeConfig, ProbeEngine, SnapshotResponse, StatusResponse, Store,
-    TimeWindow, DEFAULT_RETENTION_DAYS, VERSION,
+    api_router, build_status_response, generate_dossier, load_or_create_token, now_utc_ms,
+    rotate_token, validate_create_moment, validate_dossier_request, verify_bundle_file, ApiState,
+    AuthMode, CreateMomentRequest, DossierRequest, FaultDomain, MomentTag, NewProbeSample,
+    NodeMode, ProbeConfig, ProbeEngine, SnapshotResponse, Store, TimeWindow,
+    DEFAULT_RETENTION_DAYS, VERSION,
 };
 use rust_embed::RustEmbed;
 use tokio::net::TcpListener;
@@ -30,6 +31,7 @@ use tokio::sync::watch;
 struct UiAssets;
 
 const MISSING_UI_HTML: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"/><title>Lineproof UI Not Built</title></head><body><main><h1>Lineproof UI is not embedded</h1><p>Run <code>pnpm --dir ui build</code> and rebuild <code>lineproofd</code> to serve the web dashboard.</p></main></body></html>";
+const UI_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' http: https: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 
 const DEFAULT_LISTEN: &str = "127.0.0.1:7420";
 const DEFAULT_INTERVAL_SECS: u64 = 5;
@@ -381,7 +383,9 @@ async fn serve_index() -> Response {
             [
                 (header::CONTENT_TYPE, "text/html; charset=utf-8"),
                 (header::CACHE_CONTROL, "no-cache"),
+                (header::CONTENT_SECURITY_POLICY, UI_CSP),
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                (header::X_FRAME_OPTIONS, "DENY"),
                 (header::REFERRER_POLICY, "no-referrer"),
             ],
             asset.data.into_owned(),
@@ -392,7 +396,9 @@ async fn serve_index() -> Response {
             [
                 (header::CONTENT_TYPE, "text/html; charset=utf-8"),
                 (header::CACHE_CONTROL, "no-store"),
+                (header::CONTENT_SECURITY_POLICY, UI_CSP),
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+                (header::X_FRAME_OPTIONS, "DENY"),
                 (header::REFERRER_POLICY, "no-referrer"),
             ],
             MISSING_UI_HTML,
@@ -492,61 +498,7 @@ async fn wait_for_shutdown_signal() {
 
 fn cmd_status(db_path: &Path, json: bool) -> Result<ExitCode, String> {
     let store = Store::open(db_path).map_err(|e| format!("open db {}: {e}", db_path.display()))?;
-    let now_ms = now_utc_ms();
-    let samples_1h = store
-        .samples_in_window(now_ms.saturating_sub(TimeWindow::OneHour.duration_ms()), now_ms)
-        .map_err(|e| e.to_string())?;
-    let outages_24h = store
-        .incidents_in_window(now_ms.saturating_sub(TimeWindow::OneDay.duration_ms()), now_ms)
-        .map_err(|e| e.to_string())?
-        .len();
-    let latest = if samples_1h.is_empty() {
-        store
-            .recent_samples(1)
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .next()
-    } else {
-        samples_1h.last().cloned()
-    };
-
-    let rtts: Vec<f64> = samples_1h
-        .iter()
-        .filter_map(|s| s.anycast_ms.filter(|v| v.is_finite() && *v >= 0.0))
-        .collect();
-    let avg_rtt_ms = if rtts.is_empty() {
-        latest.as_ref().and_then(|s| s.anycast_ms)
-    } else {
-        Some(((rtts.iter().sum::<f64>() / rtts.len() as f64) * 100.0).round() / 100.0)
-    };
-    let loss_1h_pct = if samples_1h.is_empty() {
-        latest.as_ref().map(|s| s.anycast_loss_pct).unwrap_or(0.0)
-    } else {
-        ((samples_1h
-            .iter()
-            .map(|s| s.anycast_loss_pct.clamp(0.0, 100.0))
-            .sum::<f64>()
-            / samples_1h.len() as f64)
-            * 100.0)
-            .round()
-            / 100.0
-    };
-    let fault_domain = latest
-        .as_ref()
-        .map(|s| s.fault_domain)
-        .unwrap_or(FaultDomain::Healthy);
-    let online = !matches!(
-        fault_domain,
-        FaultDomain::LocalLink | FaultDomain::TotalOffline
-    );
-
-    let status = StatusResponse {
-        online,
-        fault_domain,
-        avg_rtt_ms,
-        loss_1h_pct,
-        outages_24h,
-    };
+    let status = build_status_response(&store, None, now_utc_ms()).map_err(|e| e.to_string())?;
 
     if json {
         println!(
@@ -576,6 +528,11 @@ fn cmd_mark(
     json: bool,
 ) -> Result<ExitCode, String> {
     let tag: MomentTag = tag_raw.parse().map_err(|e: lineproof_core::model::ParseEnumError| e.to_string())?;
+    validate_create_moment(&CreateMomentRequest {
+        tag,
+        note: note.clone(),
+    })
+    .map_err(|(_, msg)| msg.to_owned())?;
     let mut store = Store::open(db_path).map_err(|e| format!("open db {}: {e}", db_path.display()))?;
     let latest = store
         .recent_samples(1)
@@ -645,6 +602,7 @@ fn cmd_dossier(
         currency,
         isp_name,
     };
+    validate_dossier_request(&req).map_err(|(_, msg)| msg.to_owned())?;
     let dossier = generate_dossier(&store, &req, now_utc_ms()).map_err(|e| e.to_string())?;
 
     let target_dir = if let Some(dir) = out_dir {
@@ -795,7 +753,7 @@ fn default_token_path() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lineproof_core::generate_token;
+    use lineproof_core::{generate_token, StatusResponse};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
 
@@ -873,6 +831,17 @@ mod tests {
         let (addr, server) = spawn_test_server(AuthMode::LocalhostOpen).await;
 
         let root_resp = send_raw_http(addr, "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await;
+        let root_lower = root_resp.to_ascii_lowercase();
+        assert!(
+            root_lower.contains("content-security-policy:")
+                && root_lower.contains("script-src 'self'")
+                && root_lower.contains("frame-ancestors 'none'"),
+            "missing strict CSP headers: {root_resp}"
+        );
+        assert!(
+            root_lower.contains("x-frame-options: deny"),
+            "missing X-Frame-Options: DENY: {root_resp}"
+        );
         if UiAssets::get("index.html").is_some() {
             assert!(root_resp.starts_with("HTTP/1.1 200 OK"), "unexpected root resp: {root_resp}");
             assert!(root_resp.contains("id=\"root\""), "missing SPA root div");

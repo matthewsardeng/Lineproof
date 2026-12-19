@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   CreateMomentRequest,
   DossierRequest,
+  FaultDomain,
   Incident,
   SnapshotResponse,
   TimelineResponse,
@@ -10,6 +11,7 @@ import type {
 } from "./types/api";
 import {
   ApiClientError,
+  appendSnapshotToTimeline,
   createClient,
   loadNodeConfig,
   saveNodeConfig,
@@ -132,6 +134,10 @@ export default function App() {
   const lagTriggerRef = useRef<HTMLButtonElement>(null);
   const dossierTriggerRef = useRef<HTMLButtonElement>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevFaultDomainRef = useRef<FaultDomain | null>(null);
+  const resyncControllerRef = useRef<AbortController | null>(null);
+  const windowRangeRef = useRef<TimeWindow>(windowRange);
+  windowRangeRef.current = windowRange;
 
   const client = useMemo(() => createClient(nodeConfig), [nodeConfig]);
 
@@ -175,6 +181,7 @@ export default function App() {
         if (controller.signal.aborted) {
           return;
         }
+        prevFaultDomainRef.current = snapRes.fault_domain;
         setSnapshot(snapRes);
         setTimeline(timeRes);
         setIncidents(incRes.incidents);
@@ -206,18 +213,50 @@ export default function App() {
     const unsubscribe = client.subscribeSnapshots({
       onSnapshot: (nextSnap) => {
         setSnapshot(nextSnap);
+        setTimeline((prev) => appendSnapshotToTimeline(prev, nextSnap));
         setOfflineError(null);
+
+        const prevDomain = prevFaultDomainRef.current;
+        prevFaultDomainRef.current = nextSnap.fault_domain;
+        if (prevDomain !== null && prevDomain !== nextSnap.fault_domain) {
+          resyncControllerRef.current?.abort();
+          const controller = new AbortController();
+          resyncControllerRef.current = controller;
+          const activeWindow = windowRangeRef.current;
+          void Promise.all([
+            client.getTimeline(activeWindow, controller.signal),
+            client.getIncidents(activeWindow, controller.signal),
+            client.verifyLedger(controller.signal),
+          ])
+            .then(([timeRes, incRes, verifyRes]) => {
+              if (controller.signal.aborted) {
+                return;
+              }
+              setTimeline(timeRes);
+              setIncidents(incRes.incidents);
+              setVerify(verifyRes);
+            })
+            .catch(() => {
+              // Ignore transient resync failures; the next snapshot tick remains visible.
+            });
+        }
       },
       onConnectionChange: (state) => {
         setConnectionState(state);
       },
     });
-    return unsubscribe;
+    return () => {
+      resyncControllerRef.current?.abort();
+      resyncControllerRef.current = null;
+      unsubscribe();
+    };
   }, [client, reloadNonce]);
 
   const handleSaveNodeConfig = useCallback(
     (nextConfig: NodeConfig) => {
       saveNodeConfig(nextConfig);
+      prevFaultDomainRef.current = null;
+      resyncControllerRef.current?.abort();
       setSnapshot(null);
       setTimeline(null);
       setIncidents([]);
@@ -272,6 +311,9 @@ export default function App() {
 
   return (
     <div className="min-h-dvh bg-canvas text-ink">
+      <a href="#main-content" className="lp-skip-link">
+        Skip to main content
+      </a>
       <header className="lp-topbar">
         <div className="lp-topbar-inner">
           <div className="flex items-center gap-3 min-w-0">
@@ -324,7 +366,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="lp-shell pt-5 flex flex-col gap-5">
+      <main id="main-content" className="lp-shell pt-5 flex flex-col gap-5">
         {toastMessage && (
           <div
             role="status"

@@ -34,6 +34,7 @@ const DNS_RCODE_MASK: u16 = 0x000f;
 const DNS_TYPE_A: u16 = 1;
 const DNS_CLASS_IN: u16 = 1;
 const MAX_UDP_DNS_RESPONSE: usize = 4096;
+const ISP_HOP_RETRY_INTERVAL_MS: i64 = 30_000;
 
 /// Unprivileged probe transport injectable for deterministic testing.
 pub trait ProbeTransport: Send + Sync {
@@ -134,10 +135,16 @@ impl Default for TokioProbeTransport {
 }
 
 impl TokioProbeTransport {
-    /// Creates a new transport with an atomic DNS transaction ID counter.
+    /// Creates a new transport with an atomic DNS transaction ID counter seeded from CSPRNG.
     pub fn new() -> Self {
+        let mut seed_bytes = [0u8; 2];
+        let seed = if getrandom::getrandom(&mut seed_bytes).is_ok() {
+            u16::from_ne_bytes(seed_bytes).max(1)
+        } else {
+            1
+        };
         Self {
-            next_txid: AtomicU16::new(1),
+            next_txid: AtomicU16::new(seed),
         }
     }
 
@@ -251,11 +258,15 @@ impl ProbeTransport for TokioProbeTransport {
                 let socket = UdpSocket::bind(bind_addr).await.ok()?;
                 socket.send_to(&query, server).await.ok()?;
                 let mut buf = vec![0u8; MAX_UDP_DNS_RESPONSE];
-                let (len, from) = socket.recv_from(&mut buf).await.ok()?;
-                if from != server {
-                    return None;
+                loop {
+                    let (len, from) = socket.recv_from(&mut buf).await.ok()?;
+                    if from != server {
+                        continue;
+                    }
+                    if let Some(status) = parse_dns_response(&buf[..len], txid) {
+                        return Some(status);
+                    }
                 }
-                parse_dns_response(&buf[..len], txid)
             })
             .await
             .ok()
@@ -505,10 +516,15 @@ impl<P: PlatformNetwork, T: ProbeTransport> ProbeEngine<P, T> {
     async fn resolve_isp_hop(&mut self, gateway_ip: IpAddr, now_ms: i64) -> Option<IpAddr> {
         let refresh_ms = i64::try_from(self.config.isp_hop_refresh_interval.as_millis())
             .unwrap_or(i64::MAX);
+        let retry_ms = if self.cached_isp_hop.is_none() {
+            refresh_ms.min(ISP_HOP_RETRY_INTERVAL_MS)
+        } else {
+            refresh_ms
+        };
         let gateway_changed = self.cached_gateway != Some(gateway_ip);
         let stale = self
             .last_hop_discovery_ms
-            .is_none_or(|last| now_ms.saturating_sub(last) >= refresh_ms);
+            .is_none_or(|last| now_ms.saturating_sub(last) >= retry_ms);
 
         if gateway_changed {
             self.cached_gateway = Some(gateway_ip);
@@ -946,6 +962,55 @@ mod tests {
         let t4 = engine.tick().await;
         assert_eq!(t4.verdict.fault_domain, FaultDomain::LocalLink);
         assert_eq!(engine.cached_isp_hop(), None);
+    }
+
+    #[tokio::test]
+    async fn retries_failed_isp_hop_discovery_after_short_backoff() {
+        let f = base_fixtures();
+        let gw: IpAddr = "192.168.1.1".parse().unwrap();
+        let isp: IpAddr = "10.10.0.1".parse().unwrap();
+        f.hops.lock().unwrap().insert(gw, None);
+
+        let clock_ms = Arc::new(AtomicI64::new(1_700_000_000_000));
+        let clock_ref = Arc::clone(&clock_ms);
+        let mut engine = ProbeEngine::new(
+            MockPlatform {
+                topology: f.topo,
+                hops: Arc::clone(&f.hops),
+                hop_calls: Arc::clone(&f.hop_calls),
+            },
+            MockTransport {
+                delay: Duration::ZERO,
+                tcp_rtts: f.tcp_rtts,
+                hop_rtts: f.hop_rtts,
+                sys_dns_ms: f.sys_dns,
+                direct_dns_ms: f.direct_dns,
+            },
+            ProbeConfig::default(),
+        )
+        .with_clock(move || clock_ref.load(Ordering::SeqCst));
+
+        assert_eq!(engine.tick().await.snapshot.isp_hop_ip, None);
+        assert_eq!(f.hop_calls.load(Ordering::SeqCst), 1);
+
+        clock_ms.fetch_add(15_000, Ordering::SeqCst);
+        assert_eq!(engine.tick().await.snapshot.isp_hop_ip, None);
+        assert_eq!(f.hop_calls.load(Ordering::SeqCst), 1);
+
+        f.hops.lock().unwrap().insert(gw, Some(isp));
+        clock_ms.fetch_add(16_000, Ordering::SeqCst);
+        assert_eq!(
+            engine.tick().await.snapshot.isp_hop_ip.as_deref(),
+            Some("10.10.0.1")
+        );
+        assert_eq!(f.hop_calls.load(Ordering::SeqCst), 2);
+
+        clock_ms.fetch_add(60_000, Ordering::SeqCst);
+        assert_eq!(
+            engine.tick().await.snapshot.isp_hop_ip.as_deref(),
+            Some("10.10.0.1")
+        );
+        assert_eq!(f.hop_calls.load(Ordering::SeqCst), 2);
     }
 
     #[tokio::test]

@@ -5,6 +5,7 @@ import App from "../App";
 import { Seismograph } from "../components/Seismograph";
 import {
   NODE_CONFIG_STORAGE_KEY,
+  appendSnapshotToTimeline,
   createHttpClient,
 } from "../lib/client";
 import type { SnapshotResponse, TimelineResponse } from "../types/api";
@@ -131,6 +132,41 @@ describe("Seismograph", () => {
     expect(screen.getByText(/ISP Line Issue/i)).toBeInTheDocument();
     expect(screen.getByText(/Incident #7/i)).toBeInTheDocument();
   });
+
+  it("supports keyboard arrow inspection readout and handles large point arrays safely", () => {
+    const manyPoints = Array.from({ length: 720 }, (_, i) => ({
+      ts_ms: 1766144400000 + i * 5000,
+      fault_domain: "healthy" as const,
+      gateway_ms: 1.4,
+      isp_hop_ms: 9.0,
+      anycast_ms: i === 719 ? 42.5 : 19.0,
+      anycast_jitter_ms: 1.5,
+      anycast_loss_pct: 0,
+      sys_dns_ms: 21.0,
+      direct_dns_ms: 17.0,
+    }));
+    render(
+      <Seismograph
+        timeline={{
+          ...POPULATED_TIMELINE,
+          points: manyPoints,
+          percentiles: { ...POPULATED_TIMELINE.percentiles, sample_count: 720 },
+        }}
+        windowRange="1h"
+        onWindowChange={vi.fn()}
+      />,
+    );
+
+    const stage = screen.getByRole("group", { name: /interactive latency timeline/i });
+    fireEvent.keyDown(stage, { key: "ArrowRight" });
+    expect(screen.getByText(/Inspecting .*42\.5 ms/)).toBeInTheDocument();
+
+    fireEvent.keyDown(stage, { key: "ArrowLeft" });
+    expect(screen.getByText(/Inspecting .*19\.0 ms/)).toBeInTheDocument();
+
+    fireEvent.keyDown(stage, { key: "Escape" });
+    expect(screen.getByText(/Latest .*42\.5 ms/)).toBeInTheDocument();
+  });
 });
 
 describe("App shell, ForensicPanel, and theme persistence", () => {
@@ -170,6 +206,11 @@ describe("App shell, ForensicPanel, and theme persistence", () => {
     expect(within(forensicRegion).getByText(/chain verified/i)).toBeInTheDocument();
     expect(within(forensicRegion).getByText(/24\.5 ms/)).toBeInTheDocument();
     expect(within(forensicRegion).getByText(/17\.8 ms/)).toBeInTheDocument();
+    expect(within(forensicRegion).getByText(/\+6\.7 ms/)).toBeInTheDocument();
+    expect(within(forensicRegion).getByText("1.1.1.1:443")).toBeInTheDocument();
+    expect(within(forensicRegion).getByText("8.8.8.8:443")).toBeInTheDocument();
+    expect(within(forensicRegion).getByText("9.9.9.9:443")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /skip to main content/i })).toBeInTheDocument();
 
     await user.click(within(forensicRegion).getByRole("button", { name: /remote node/i }));
     const urlInput = within(forensicRegion).getByLabelText(/node url/i);
@@ -322,5 +363,91 @@ describe("createHttpClient auth and SSE lifecycle", () => {
 
     unsubscribe();
     vi.useRealTimers();
+  });
+});
+
+describe("appendSnapshotToTimeline", () => {
+  it("appends new points, deduplicates ts_ms, trims window, and caps at 720 points", () => {
+    const baseSnap: SnapshotResponse = {
+      ts_ms: POPULATED_TIMELINE.end_ts_ms + 5_000,
+      online: true,
+      fault_domain: "healthy",
+      router_healthy: true,
+      verdict_text: "All layers healthy.",
+      chain: [
+        { id: "device", label: "Your Device", status: "healthy", endpoint: null, rtt_ms: null, detail: "" },
+        { id: "router", label: "Router", status: "healthy", endpoint: null, rtt_ms: 1.6, detail: "" },
+        { id: "isp_line", label: "ISP Line", status: "healthy", endpoint: null, rtt_ms: 8.4, detail: "" },
+        { id: "internet", label: "Internet", status: "healthy", endpoint: null, rtt_ms: 19.2, detail: "" },
+        { id: "dns", label: "DNS", status: "healthy", endpoint: null, rtt_ms: 20.0, detail: "" },
+      ],
+      readiness: {
+        video_calls: "smooth",
+        gaming: "smooth",
+        streaming: "smooth",
+        browsing: "smooth",
+      },
+      anycast_ms: 19.2,
+      anycast_jitter_ms: 1.8,
+      anycast_loss_pct: 0,
+      anycast_results: [],
+      dns: {
+        sys_dns_ms: 20.0,
+        sys_dns_failed: false,
+        direct_dns_ms: 15.0,
+        direct_dns_failed: false,
+        delta_ms: 5.0,
+      },
+      node: {
+        mode: "daemon",
+        version: "0.1.0",
+        uptime_s: 120,
+        interface_name: "eth0",
+        link_type: "ethernet",
+        dns_servers: [],
+      },
+    };
+
+    expect(appendSnapshotToTimeline(null, baseSnap)).toBeNull();
+
+    const afterAppend = appendSnapshotToTimeline(POPULATED_TIMELINE, baseSnap);
+    expect(afterAppend).not.toBeNull();
+    expect(afterAppend?.points).toHaveLength(4);
+    expect(afterAppend?.points[3].gateway_ms).toBe(1.6);
+    expect(afterAppend?.points[3].isp_hop_ms).toBe(8.4);
+    expect(afterAppend?.points[3].anycast_ms).toBe(19.2);
+    expect(afterAppend?.percentiles.sample_count).toBe(4);
+
+    const afterDedup = appendSnapshotToTimeline(afterAppend, baseSnap);
+    expect(afterDedup?.points).toHaveLength(4);
+    expect(afterDedup?.percentiles.sample_count).toBe(4);
+
+    const endMs = 1_766_200_000_000;
+    const oneHourMs = 60 * 60 * 1000;
+    const fullTimeline: TimelineResponse = {
+      ...EMPTY_TIMELINE,
+      window: "1h",
+      start_ts_ms: endMs - oneHourMs,
+      end_ts_ms: endMs,
+      points: Array.from({ length: 720 }, (_, i) => ({
+        ts_ms: endMs - (720 - i) * 4_000,
+        fault_domain: "healthy" as const,
+        gateway_ms: 1.2,
+        isp_hop_ms: 8.0,
+        anycast_ms: 18.0,
+        anycast_jitter_ms: 1.0,
+        anycast_loss_pct: 0,
+        sys_dns_ms: 15.0,
+        direct_dns_ms: 14.0,
+      })),
+      percentiles: { ...EMPTY_TIMELINE.percentiles, sample_count: 720 },
+    };
+    const afterCap = appendSnapshotToTimeline(fullTimeline, {
+      ...baseSnap,
+      ts_ms: endMs + 10_000,
+    });
+    expect(afterCap?.points).toHaveLength(720);
+    expect(afterCap?.points[719].ts_ms).toBe(endMs + 10_000);
+    expect(afterCap?.percentiles.sample_count).toBe(721);
   });
 });

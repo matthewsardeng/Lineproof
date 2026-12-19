@@ -6,13 +6,11 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use lineproof_core::{
-    compute_percentiles, generate_dossier as build_dossier, grade_activities, now_utc_ms,
-    BlameThresholds,
-    ChainNode, ChainNodeId, ChainNodeStatus, CreateMomentRequest, CreateMomentResponse,
-    DnsComparison, DossierRequest, DossierResponse, FaultDomain, IncidentsResponse, LinkType,
-    MomentTag, MomentsResponse, NewProbeSample, NodeMetadata, NodeMode, OutageBand, ProbeConfig,
-    ProbeEngine, ProbeSample, ProbeSnapshot, SnapshotResponse, StatusResponse, Store, TimeWindow,
-    TimelinePoint, TimelineResponse, VerifyResponse, DEFAULT_RETENTION_DAYS, VERSION,
+    build_status_response, build_timeline_response, generate_dossier as build_dossier, now_utc_ms,
+    validate_create_moment, validate_dossier_request, CreateMomentRequest, CreateMomentResponse,
+    DossierRequest, DossierResponse, FaultDomain, IncidentsResponse, MomentTag, MomentsResponse,
+    NewProbeSample, NodeMode, ProbeConfig, ProbeEngine, SnapshotResponse, StatusResponse, Store,
+    TimeWindow, TimelineResponse, VerifyResponse, DEFAULT_RETENTION_DAYS,
 };
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -21,9 +19,6 @@ use tokio::sync::watch;
 
 const DEFAULT_PROBE_INTERVAL: Duration = Duration::from_secs(5);
 const PRUNE_INTERVAL: Duration = Duration::from_secs(6 * 3_600);
-const MAX_NOTE_CHARS: usize = 1_024;
-const MAX_ISP_NAME_CHARS: usize = 120;
-const MAX_CURRENCY_CHARS: usize = 8;
 const SNAPSHOT_EVENT: &str = "lineproof://snapshot";
 const TRAY_ID: &str = "lineproof-tray";
 
@@ -128,68 +123,7 @@ impl DesktopEngine {
         let cached = self.current_snapshot_cached();
         let now_ms = now_utc_ms();
         self.with_store(|store| {
-            let one_hour_start = now_ms.saturating_sub(TimeWindow::OneHour.duration_ms());
-            let one_day_start = now_ms.saturating_sub(TimeWindow::OneDay.duration_ms());
-            let samples_1h = store
-                .samples_in_window(one_hour_start, now_ms)
-                .map_err(|e| e.to_string())?;
-            let outages_24h = store
-                .incidents_in_window(one_day_start, now_ms)
-                .map_err(|e| e.to_string())?
-                .len();
-            let latest_db = if samples_1h.is_empty() {
-                store
-                    .recent_samples(1)
-                    .map_err(|e| e.to_string())?
-                    .into_iter()
-                    .next()
-            } else {
-                samples_1h.last().cloned()
-            };
-
-            let rtts: Vec<f64> = samples_1h
-                .iter()
-                .filter_map(|s| s.anycast_ms.filter(|v| v.is_finite() && *v >= 0.0))
-                .collect();
-            let avg_rtt_ms = if rtts.is_empty() {
-                cached
-                    .as_ref()
-                    .and_then(|s| s.anycast_ms)
-                    .or_else(|| latest_db.as_ref().and_then(|s| s.anycast_ms))
-            } else {
-                Some(((rtts.iter().sum::<f64>() / rtts.len() as f64) * 100.0).round() / 100.0)
-            };
-            let loss_1h_pct = if samples_1h.is_empty() {
-                cached
-                    .as_ref()
-                    .map(|s| s.anycast_loss_pct)
-                    .or_else(|| latest_db.as_ref().map(|s| s.anycast_loss_pct))
-                    .unwrap_or(0.0)
-            } else {
-                let sum: f64 = samples_1h
-                    .iter()
-                    .map(|s| s.anycast_loss_pct.clamp(0.0, 100.0))
-                    .sum();
-                ((sum / samples_1h.len() as f64) * 100.0).round() / 100.0
-            };
-
-            let fault_domain = cached
-                .as_ref()
-                .map(|s| s.fault_domain)
-                .or_else(|| latest_db.as_ref().map(|s| s.fault_domain))
-                .unwrap_or(FaultDomain::Healthy);
-            let online = !matches!(
-                fault_domain,
-                FaultDomain::LocalLink | FaultDomain::TotalOffline
-            );
-
-            Ok(StatusResponse {
-                online,
-                fault_domain,
-                avg_rtt_ms,
-                loss_1h_pct,
-                outages_24h,
-            })
+            build_status_response(store, cached.as_ref(), now_ms).map_err(|e| e.to_string())
         })
     }
 
@@ -206,8 +140,8 @@ impl DesktopEngine {
                 .into_iter()
                 .next();
             Ok(match latest {
-                Some(sample) => snapshot_from_sample(&sample, uptime_s),
-                None => empty_snapshot(uptime_s),
+                Some(sample) => SnapshotResponse::from_sample(&sample, NodeMode::Desktop, uptime_s),
+                None => SnapshotResponse::empty(NodeMode::Desktop, uptime_s),
             })
         })
     }
@@ -215,54 +149,8 @@ impl DesktopEngine {
     /// Returns timeline samples, outage bands, marked moments, and percentiles for `window`.
     pub fn get_timeline(&self, window: TimeWindow) -> Result<TimelineResponse, String> {
         let end_ts_ms = now_utc_ms();
-        let start_ts_ms = end_ts_ms.saturating_sub(window.duration_ms());
         self.with_store(|store| {
-            let samples = store
-                .samples_in_window(start_ts_ms, end_ts_ms)
-                .map_err(|e| e.to_string())?;
-            let incidents = store
-                .incidents_in_window(start_ts_ms, end_ts_ms)
-                .map_err(|e| e.to_string())?;
-            let moments = store
-                .moments_in_window(start_ts_ms, end_ts_ms)
-                .map_err(|e| e.to_string())?;
-            let percentiles = compute_percentiles(&samples);
-
-            let points = samples
-                .into_iter()
-                .map(|s| TimelinePoint {
-                    ts_ms: s.ts_ms,
-                    fault_domain: s.fault_domain,
-                    gateway_ms: s.gateway_ms,
-                    isp_hop_ms: s.isp_hop_ms,
-                    anycast_ms: s.anycast_ms,
-                    anycast_jitter_ms: s.anycast_jitter_ms,
-                    anycast_loss_pct: s.anycast_loss_pct,
-                    sys_dns_ms: s.sys_dns_ms,
-                    direct_dns_ms: s.direct_dns_ms,
-                })
-                .collect();
-            let outage_bands = incidents
-                .into_iter()
-                .map(|i| OutageBand {
-                    incident_id: i.id,
-                    start_ts_ms: i.start_ts_ms,
-                    end_ts_ms: i.end_ts_ms,
-                    fault_domain: i.fault_domain,
-                    router_healthy: i.router_healthy,
-                    summary: i.summary,
-                })
-                .collect();
-
-            Ok(TimelineResponse {
-                window,
-                start_ts_ms,
-                end_ts_ms,
-                points,
-                outage_bands,
-                moments,
-                percentiles,
-            })
+            build_timeline_response(store, window, end_ts_ms).map_err(|e| e.to_string())
         })
     }
 
@@ -292,11 +180,7 @@ impl DesktopEngine {
 
     /// Validates and persists a perceived lag moment linked to the current snapshot.
     pub fn create_moment(&self, req: CreateMomentRequest) -> Result<CreateMomentResponse, String> {
-        if let Some(note) = &req.note {
-            if note.chars().count() > MAX_NOTE_CHARS {
-                return Err("note must be at most 1024 characters".to_owned());
-            }
-        }
+        validate_create_moment(&req).map_err(|(_, msg)| msg.to_owned())?;
         let snapshot = self.get_snapshot()?;
         let ts_ms = now_utc_ms();
         let verdict_json = serde_json::json!({
@@ -316,25 +200,7 @@ impl DesktopEngine {
 
     /// Validates inputs and generates an offline accountability dossier matching `POST /api/v1/dossier`.
     pub fn generate_dossier(&self, req: DossierRequest) -> Result<DossierResponse, String> {
-        if let Some(fee) = req.monthly_fee {
-            if !fee.is_finite() || fee < 0.0 {
-                return Err("monthly_fee must be a finite non-negative number".to_owned());
-            }
-        }
-        if req
-            .isp_name
-            .as_deref()
-            .is_some_and(|s| s.chars().count() > MAX_ISP_NAME_CHARS)
-        {
-            return Err("isp_name must be at most 120 characters".to_owned());
-        }
-        if req
-            .currency
-            .as_deref()
-            .is_some_and(|s| s.chars().count() > MAX_CURRENCY_CHARS)
-        {
-            return Err("currency must be at most 8 characters".to_owned());
-        }
+        validate_dossier_request(&req).map_err(|(_, msg)| msg.to_owned())?;
         let now_ms = now_utc_ms();
         self.with_store(|store| build_dossier(store, &req, now_ms).map_err(|e| e.to_string()))
     }
@@ -443,248 +309,6 @@ fn default_export_dir() -> PathBuf {
         }
     }
     default_data_dir().join("exports")
-}
-
-fn empty_snapshot(uptime_s: u64) -> SnapshotResponse {
-    let raw = ProbeSnapshot {
-        ts_ms: now_utc_ms(),
-        link_type: LinkType::Unknown,
-        link_up: true,
-        gateway_ip: None,
-        gateway_ms: None,
-        gateway_lost: false,
-        isp_hop_ip: None,
-        isp_hop_ms: None,
-        isp_hop_lost: false,
-        anycast_results: Vec::new(),
-        anycast_ms: None,
-        anycast_jitter_ms: None,
-        anycast_loss_pct: 0.0,
-        sys_dns_ms: None,
-        sys_dns_failed: false,
-        direct_dns_ms: None,
-        direct_dns_failed: false,
-    };
-    SnapshotResponse {
-        ts_ms: raw.ts_ms,
-        online: true,
-        fault_domain: FaultDomain::Healthy,
-        router_healthy: true,
-        verdict_text: "Waiting for first probe tick.".to_owned(),
-        chain: vec![
-            ChainNode {
-                id: ChainNodeId::Device,
-                label: "Your Device".to_owned(),
-                status: ChainNodeStatus::Unknown,
-                endpoint: None,
-                rtt_ms: None,
-                detail: "initializing".to_owned(),
-            },
-            ChainNode {
-                id: ChainNodeId::Router,
-                label: "Router".to_owned(),
-                status: ChainNodeStatus::Unknown,
-                endpoint: None,
-                rtt_ms: None,
-                detail: "waiting".to_owned(),
-            },
-            ChainNode {
-                id: ChainNodeId::IspLine,
-                label: "ISP Line".to_owned(),
-                status: ChainNodeStatus::Unknown,
-                endpoint: None,
-                rtt_ms: None,
-                detail: "waiting".to_owned(),
-            },
-            ChainNode {
-                id: ChainNodeId::Internet,
-                label: "Internet".to_owned(),
-                status: ChainNodeStatus::Unknown,
-                endpoint: None,
-                rtt_ms: None,
-                detail: "waiting".to_owned(),
-            },
-            ChainNode {
-                id: ChainNodeId::Dns,
-                label: "DNS".to_owned(),
-                status: ChainNodeStatus::Unknown,
-                endpoint: None,
-                rtt_ms: None,
-                detail: "waiting".to_owned(),
-            },
-        ],
-        readiness: grade_activities(&raw, FaultDomain::Healthy, &BlameThresholds::default()),
-        anycast_ms: None,
-        anycast_jitter_ms: None,
-        anycast_loss_pct: 0.0,
-        anycast_results: Vec::new(),
-        dns: DnsComparison {
-            sys_dns_ms: None,
-            sys_dns_failed: false,
-            direct_dns_ms: None,
-            direct_dns_failed: false,
-            delta_ms: None,
-        },
-        node: NodeMetadata {
-            mode: NodeMode::Desktop,
-            version: VERSION.to_owned(),
-            uptime_s,
-            interface_name: None,
-            link_type: LinkType::Unknown,
-            dns_servers: Vec::new(),
-        },
-    }
-}
-
-fn snapshot_from_sample(sample: &ProbeSample, uptime_s: u64) -> SnapshotResponse {
-    let raw_snap = ProbeSnapshot {
-        ts_ms: sample.ts_ms,
-        link_type: sample.link_type,
-        link_up: sample.fault_domain != FaultDomain::LocalLink,
-        gateway_ip: sample.gateway_ip.clone(),
-        gateway_ms: sample.gateway_ms,
-        gateway_lost: sample.gateway_lost,
-        isp_hop_ip: sample.isp_hop_ip.clone(),
-        isp_hop_ms: sample.isp_hop_ms,
-        isp_hop_lost: sample.isp_hop_lost,
-        anycast_results: Vec::new(),
-        anycast_ms: sample.anycast_ms,
-        anycast_jitter_ms: sample.anycast_jitter_ms,
-        anycast_loss_pct: sample.anycast_loss_pct,
-        sys_dns_ms: sample.sys_dns_ms,
-        sys_dns_failed: sample.sys_dns_ms.is_none(),
-        direct_dns_ms: sample.direct_dns_ms,
-        direct_dns_failed: sample.direct_dns_ms.is_none(),
-    };
-    let router_healthy = sample.fault_domain != FaultDomain::Router
-        && sample.fault_domain != FaultDomain::LocalLink
-        && !sample.gateway_lost;
-    let delta_ms = match (sample.sys_dns_ms, sample.direct_dns_ms) {
-        (Some(sys), Some(direct)) if sys.is_finite() && direct.is_finite() => Some(sys - direct),
-        _ => None,
-    };
-    let online = !matches!(
-        sample.fault_domain,
-        FaultDomain::LocalLink | FaultDomain::TotalOffline
-    );
-
-    SnapshotResponse {
-        ts_ms: sample.ts_ms,
-        online,
-        fault_domain: sample.fault_domain,
-        router_healthy,
-        verdict_text: sample.verdict_text.clone(),
-        chain: vec![
-            ChainNode {
-                id: ChainNodeId::Device,
-                label: "Your Device".to_owned(),
-                status: if raw_snap.link_up {
-                    ChainNodeStatus::Healthy
-                } else {
-                    ChainNodeStatus::Down
-                },
-                endpoint: None,
-                rtt_ms: None,
-                detail: format!("{} link", sample.link_type.as_str()),
-            },
-            ChainNode {
-                id: ChainNodeId::Router,
-                label: "Router".to_owned(),
-                status: if sample.gateway_lost {
-                    ChainNodeStatus::Down
-                } else if !router_healthy {
-                    ChainNodeStatus::Degraded
-                } else {
-                    ChainNodeStatus::Healthy
-                },
-                endpoint: sample.gateway_ip.clone(),
-                rtt_ms: sample.gateway_ms,
-                detail: sample
-                    .gateway_ms
-                    .map(|ms| format!("{ms:.1} ms RTT"))
-                    .unwrap_or_else(|| "gateway latency unavailable".to_owned()),
-            },
-            ChainNode {
-                id: ChainNodeId::IspLine,
-                label: "ISP Line".to_owned(),
-                status: if sample.isp_hop_lost {
-                    ChainNodeStatus::Down
-                } else if sample.fault_domain == FaultDomain::IspAccess {
-                    ChainNodeStatus::Degraded
-                } else if sample.isp_hop_ms.is_some() {
-                    ChainNodeStatus::Healthy
-                } else {
-                    ChainNodeStatus::Unknown
-                },
-                endpoint: sample.isp_hop_ip.clone(),
-                rtt_ms: sample.isp_hop_ms,
-                detail: sample
-                    .isp_hop_ms
-                    .map(|ms| format!("{ms:.1} ms RTT"))
-                    .unwrap_or_else(|| "no ISP hop response".to_owned()),
-            },
-            ChainNode {
-                id: ChainNodeId::Internet,
-                label: "Internet".to_owned(),
-                status: if sample.fault_domain == FaultDomain::TotalOffline {
-                    ChainNodeStatus::Down
-                } else if sample.fault_domain == FaultDomain::UpstreamBackbone {
-                    ChainNodeStatus::Degraded
-                } else {
-                    ChainNodeStatus::Healthy
-                },
-                endpoint: Some("anycast quorum".to_owned()),
-                rtt_ms: sample.anycast_ms,
-                detail: match sample.anycast_ms {
-                    Some(ms) => format!("{ms:.1} ms avg, {:.1}% loss", sample.anycast_loss_pct),
-                    None => format!("{:.1}% loss", sample.anycast_loss_pct),
-                },
-            },
-            ChainNode {
-                id: ChainNodeId::Dns,
-                label: "DNS".to_owned(),
-                status: if sample.fault_domain == FaultDomain::DnsResolver {
-                    ChainNodeStatus::Degraded
-                } else if sample.sys_dns_ms.is_some() {
-                    ChainNodeStatus::Healthy
-                } else {
-                    ChainNodeStatus::Unknown
-                },
-                endpoint: None,
-                rtt_ms: sample.sys_dns_ms,
-                detail: match (sample.sys_dns_ms, sample.direct_dns_ms) {
-                    (Some(sys), Some(dir)) => format!("sys {sys:.1} ms vs direct {dir:.1} ms"),
-                    (Some(sys), None) => format!("sys {sys:.1} ms"),
-                    (None, Some(dir)) => format!("direct {dir:.1} ms"),
-                    (None, None) => "DNS timing unavailable".to_owned(),
-                },
-            },
-        ],
-        readiness: grade_activities(
-            &raw_snap,
-            sample.fault_domain,
-            &BlameThresholds::default(),
-        ),
-        anycast_ms: sample.anycast_ms,
-        anycast_jitter_ms: sample.anycast_jitter_ms,
-        anycast_loss_pct: sample.anycast_loss_pct,
-        anycast_results: Vec::new(),
-        dns: DnsComparison {
-            sys_dns_ms: sample.sys_dns_ms,
-            sys_dns_failed: raw_snap.sys_dns_failed,
-            direct_dns_ms: sample.direct_dns_ms,
-            direct_dns_failed: raw_snap.direct_dns_failed,
-            delta_ms,
-        },
-        node: NodeMetadata {
-            mode: NodeMode::Desktop,
-            version: VERSION.to_owned(),
-            uptime_s,
-            interface_name: None,
-            link_type: sample.link_type,
-            dns_servers: Vec::new(),
-        },
-    }
 }
 
 async fn run_blocking<T, F>(f: F) -> Result<T, String>
@@ -998,7 +622,10 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lineproof_core::{verify_bundle_file, BlameVerdict};
+    use lineproof_core::{
+        grade_activities, verify_bundle_file, BlameThresholds, BlameVerdict, LinkType,
+        ProbeSnapshot, MAX_ISP_NAME_CHARS, MAX_NOTE_CHARS,
+    };
 
     fn seeded_engine() -> DesktopEngine {
         let mut store = Store::open_in_memory().unwrap();
@@ -1172,7 +799,7 @@ mod tests {
         engine.set_local_probing(true);
         assert!(engine.is_local_probing());
 
-        let mut snap = empty_snapshot(0);
+        let mut snap = SnapshotResponse::empty(NodeMode::Desktop, 0);
         snap.fault_domain = FaultDomain::IspAccess;
         snap.anycast_ms = Some(21.4);
         assert_eq!(format_tray_tooltip(&snap), "Lineproof: ISP Line Issue (21.4 ms)");

@@ -1,0 +1,24 @@
+[package]
+name = "lineproof-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+default-run = "lineproof"
+
+[lib]
+name = "lineproof_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "lineproof"
+path = "src/main.rs"
+
+[dependencies]
+lineproof-core = { path = "../crates/lineproof-core" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tokio = { workspace = true, features = ["time", "sync"] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

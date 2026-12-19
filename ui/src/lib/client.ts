@@ -15,6 +15,11 @@ import type {
   UserMoment,
   VerifyResponse,
 } from "../types/api";
+import {
+  createTauriClient,
+  isTauriRuntime,
+  setLocalProbingEnabled,
+} from "./tauri-transport";
 
 /** Active transport source backing the dashboard. */
 export type ConnectionMode = "local" | "remote" | "fixture";
@@ -726,6 +731,14 @@ export function createFixtureClient(): LineproofClient {
 
 /** Instantiates the appropriate Lineproof client for a given node configuration. */
 export function createClient(config: NodeConfig, fetchImpl?: typeof fetch): LineproofClient {
+  const inTauri = !fetchImpl && isTauriRuntime();
+  if (inTauri) {
+    if (config.mode === "local") {
+      setLocalProbingEnabled(true);
+      return createTauriClient();
+    }
+    setLocalProbingEnabled(false);
+  }
   if (config.mode === "fixture") {
     return createFixtureClient();
   }

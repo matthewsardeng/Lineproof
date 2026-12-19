@@ -9,7 +9,7 @@
       "title": "Toolchain, Workspace, Fault-Blame Brain & Hash-Chained SQLite Store",
       "phase": "A",
       "track": "foundation",
-      "status": "pending",
+      "status": "done",
       "depends_on": [],
       "branch": "feat/m1-core-brain",
       "model_tier": "planner-executor",
@@ -26,9 +26,9 @@
       ],
       "card": "docs/milestones/M1-toolchain-and-core-brain.md",
       "verify_cmd": "cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings",
-      "commit": null,
-      "completed_at": null,
-      "verification_note": null
+      "commit": "fd313a6",
+      "completed_at": "2026-12-19T12:40:22Z",
+      "verification_note": "cargo test --workspace: 18 passed, 0 failed; cargo clippy --workspace --all-targets -- -D warnings: 0 warnings; preflight-diff.py: 0 errors, 0 warnings"
     },
     {
       "id": "M2",

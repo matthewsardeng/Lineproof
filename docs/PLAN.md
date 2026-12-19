@@ -80,7 +80,7 @@ These contracts are implemented in `M1` and finalized in `M2` (`docs/contracts/a
 
 | Done | Milestone | Phase / Parallelism | Recommended Model | Card |
 | :-: | :--- | :--- | :--- | :--- |
-| [ ] | **M1:** Toolchain, Workspace, Fault-Blame Brain & Hash-Chained SQLite Store | Phase A (Sequential) | `Orchestrator (Neon)` | [M1-toolchain-and-core-brain.md](./milestones/M1-toolchain-and-core-brain.md) |
+| [x] | **M1:** Toolchain, Workspace, Fault-Blame Brain & Hash-Chained SQLite Store | Phase A (Sequential) | `Orchestrator (Neon)` | [M1-toolchain-and-core-brain.md](./milestones/M1-toolchain-and-core-brain.md) |
 | [ ] | **M2:** Cross-Platform Unprivileged Prober & Frozen API Contracts | Phase A (Sequential) | `Orchestrator (Neon)` | [M2-unprivileged-prober-and-contracts.md](./milestones/M2-unprivileged-prober-and-contracts.md) |
 | [ ] | **M3A:** Consumer Accountability Suite, Axum API & `lineproofd` CLI/Daemon | Phase B (Parallel-Safe with M3B) | `Orchestrator (Neon)` | [M3A-accountability-and-daemon.md](./milestones/M3A-accountability-and-daemon.md) |
 | [ ] | **M3B:** `sardine-design` Tactile Paper React UI (Calm + Forensic + Sheets) | Phase B (Parallel-Safe with M3A) | `Helium (High)` | [M3B-tactile-paper-ui.md](./milestones/M3B-tactile-paper-ui.md) |

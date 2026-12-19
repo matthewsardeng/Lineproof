@@ -144,8 +144,10 @@ pub fn generate_support_script(input: &SupportScriptInput<'_>) -> String {
     );
     let _ = writeln!(&mut out);
 
+    let mut section_num = 3usize;
     if !isp_incidents.is_empty() {
-        let _ = writeln!(&mut out, "3. Notable ISP Incidents (UTC, up to 5)");
+        let _ = writeln!(&mut out, "{section_num}. Notable ISP Incidents (UTC, up to 5)");
+        section_num += 1;
         for inc in isp_incidents.iter().take(5) {
             let _ = writeln!(
                 &mut out,
@@ -163,7 +165,7 @@ pub fn generate_support_script(input: &SupportScriptInput<'_>) -> String {
     }
 
     if !input.moments.is_empty() {
-        let _ = writeln!(&mut out, "4. User-Marked Impact Moments (up to 5)");
+        let _ = writeln!(&mut out, "{section_num}. User-Marked Impact Moments (up to 5)");
         for moment in input.moments.iter().take(5) {
             let linked = moment
                 .linked_incident_id
@@ -337,5 +339,40 @@ mod tests {
         assert!(script.contains("lineproofd verify"));
         assert!(script.contains("abc123"));
         assert!(!script.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn script_numbers_moments_sequentially_when_no_incidents_exist() {
+        let moments = vec![UserMoment {
+            id: 1,
+            ts_ms: 1_766_147_990_000,
+            tag: MomentTag::CallFroze,
+            note: Some("verify test".to_owned()),
+            linked_incident_id: None,
+            verdict_snapshot_json: "{}".to_owned(),
+        }];
+        let percentiles = PercentileSummary {
+            sample_count: 0,
+            p50_ms: None,
+            p95_ms: None,
+            p99_ms: None,
+            avg_loss_pct: 0.0,
+            uptime_pct: 100.0,
+        };
+        let script = generate_support_script(&SupportScriptInput {
+            isp_name: Some("Test ISP"),
+            window: TimeWindow::OneHour,
+            window_start_ms: 1_766_144_400_000,
+            window_end_ms: 1_766_148_000_000,
+            samples: &[],
+            incidents: &[],
+            moments: &moments,
+            percentiles: &percentiles,
+            proration: None,
+            ledger_fingerprint: "abc123",
+            redacted: true,
+        });
+        assert!(script.contains("3. User-Marked Impact Moments (up to 5)"));
+        assert!(!script.contains("4. User-Marked Impact Moments"));
     }
 }

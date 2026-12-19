@@ -214,7 +214,7 @@ pub fn render_dossier_html(input: &DossierHtmlInput<'_>) -> String {
       width: 794px;
       min-height: 1123px;
       margin: 24px auto;
-      padding: 40px 56px 34px;
+      padding: 28px 50px 24px;
       background: var(--paper);
       display: flex;
       flex-direction: column;
@@ -232,10 +232,10 @@ pub fn render_dossier_html(input: &DossierHtmlInput<'_>) -> String {
 
       .page {{
         width: 794px;
-        height: 1123px;
+        height: auto;
         min-height: 1123px;
         margin: 0;
-        overflow: hidden;
+        overflow: visible;
       }}
     }}
 
@@ -243,7 +243,7 @@ pub fn render_dossier_html(input: &DossierHtmlInput<'_>) -> String {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      padding-bottom: 14px;
+      padding-bottom: 10px;
       border-bottom: 1px solid var(--hairline);
     }}
 
@@ -277,7 +277,7 @@ pub fn render_dossier_html(input: &DossierHtmlInput<'_>) -> String {
     }}
 
     .doc-title {{
-      padding: 18px 0 14px;
+      padding: 12px 0 10px;
     }}
 
     .doc-context {{
@@ -336,7 +336,7 @@ pub fn render_dossier_html(input: &DossierHtmlInput<'_>) -> String {
     }}
 
     .doc-section {{
-      margin-top: 16px;
+      margin-top: 12px;
     }}
 
     h2 {{
@@ -400,7 +400,7 @@ pub fn render_dossier_html(input: &DossierHtmlInput<'_>) -> String {
       display: grid;
       grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
       column-gap: 28px;
-      margin-top: 16px;
+      margin-top: 12px;
     }}
 
     .kv-row {{
@@ -460,7 +460,7 @@ pub fn render_dossier_html(input: &DossierHtmlInput<'_>) -> String {
       border-radius: 10px;
       background: var(--stage);
       color: var(--stage-ink);
-      overflow: hidden;
+      overflow: visible;
     }}
 
     .term-bar {{
@@ -472,20 +472,20 @@ pub fn render_dossier_html(input: &DossierHtmlInput<'_>) -> String {
     }}
 
     .term pre {{
-      padding: 10px 12px;
+      padding: 8px 12px;
       font-family: var(--font-mono);
-      font-size: 9.8px;
-      line-height: 1.42;
+      font-size: 8.5px;
+      line-height: 1.3;
       color: var(--stage-ink);
       white-space: pre-wrap;
       word-break: break-word;
-      max-height: 220px;
-      overflow: hidden;
+      overflow: visible;
     }}
 
     .doc-footer {{
       margin-top: auto;
-      padding-top: 12px;
+      padding-top: 8px;
+      break-inside: avoid;
       border-top: 1px solid var(--hairline);
       display: flex;
       justify-content: space-between;
@@ -926,5 +926,36 @@ mod tests {
         assert!(html.contains("No probe samples recorded in this window"));
         assert!(!html.contains("NaN"));
         assert!(!html.contains("inf"));
+    }
+
+    #[test]
+    fn dossier_html_does_not_clip_escalation_script_in_print() {
+        let html = render_dossier_html(&DossierHtmlInput {
+            isp_name: Some("Test ISP"),
+            window: TimeWindow::OneHour,
+            generated_at_ms: 1_000,
+            window_start_ms: 0,
+            window_end_ms: 3_600_000,
+            redacted: true,
+            samples: &[],
+            incidents: &[],
+            moments: &[],
+            percentiles: &PercentileSummary {
+                sample_count: 0,
+                p50_ms: None,
+                p95_ms: None,
+                p99_ms: None,
+                avg_loss_pct: 0.0,
+                uptime_pct: 100.0,
+            },
+            proration: None,
+            support_script: "Line 1\nIntegrity Proof: SHA-256 ledger head abcdef",
+            ledger_fingerprint: "abcdef",
+            entries_checked: 1,
+        });
+        assert!(!html.contains("max-height: 220px"));
+        assert!(!html.contains("\n        height: 1123px;"));
+        assert!(html.contains("\n        height: auto;"));
+        assert!(html.contains("Integrity Proof: SHA-256 ledger head abcdef"));
     }
 }

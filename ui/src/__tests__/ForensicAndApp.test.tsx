@@ -1,0 +1,326 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import App from "../App";
+import { Seismograph } from "../components/Seismograph";
+import {
+  NODE_CONFIG_STORAGE_KEY,
+  createHttpClient,
+} from "../lib/client";
+import type { SnapshotResponse, TimelineResponse } from "../types/api";
+
+const EMPTY_TIMELINE: TimelineResponse = {
+  window: "24h",
+  start_ts_ms: 1766148000000,
+  end_ts_ms: 1766148000000,
+  points: [],
+  outage_bands: [],
+  moments: [],
+  percentiles: {
+    sample_count: 0,
+    p50_ms: null,
+    p95_ms: null,
+    p99_ms: null,
+    avg_loss_pct: 0,
+    uptime_pct: 100,
+  },
+};
+
+const POPULATED_TIMELINE: TimelineResponse = {
+  window: "24h",
+  start_ts_ms: 1766144400000,
+  end_ts_ms: 1766148000000,
+  points: [
+    {
+      ts_ms: 1766144400000,
+      fault_domain: "healthy",
+      gateway_ms: 1.2,
+      isp_hop_ms: 9.8,
+      anycast_ms: 20.1,
+      anycast_jitter_ms: 1.5,
+      anycast_loss_pct: 0,
+      sys_dns_ms: 22.0,
+      direct_dns_ms: 17.5,
+    },
+    {
+      ts_ms: 1766146200000,
+      fault_domain: "isp_access",
+      gateway_ms: 1.4,
+      isp_hop_ms: null,
+      anycast_ms: 74.2,
+      anycast_jitter_ms: 12.1,
+      anycast_loss_pct: 33.3,
+      sys_dns_ms: 25.4,
+      direct_dns_ms: 18.0,
+    },
+    {
+      ts_ms: 1766148000000,
+      fault_domain: "healthy",
+      gateway_ms: 1.3,
+      isp_hop_ms: 10.2,
+      anycast_ms: 21.0,
+      anycast_jitter_ms: 2.0,
+      anycast_loss_pct: 0,
+      sys_dns_ms: 21.8,
+      direct_dns_ms: 17.2,
+    },
+  ],
+  outage_bands: [
+    {
+      incident_id: 7,
+      start_ts_ms: 1766145800000,
+      end_ts_ms: 1766146600000,
+      fault_domain: "isp_access",
+      router_healthy: true,
+      summary: "Router is healthy; ISP first hop is dropping packets.",
+    },
+  ],
+  moments: [
+    {
+      id: 3,
+      ts_ms: 1766146200000,
+      tag: "call_froze",
+      note: "Video call stalled for 8 seconds.",
+      linked_incident_id: 7,
+      verdict_snapshot_json: JSON.stringify({
+        fault_domain: "isp_access",
+        router_healthy: true,
+      }),
+    },
+  ],
+  percentiles: {
+    sample_count: 3,
+    p50_ms: 21.0,
+    p95_ms: 68.9,
+    p99_ms: 73.1,
+    avg_loss_pct: 11.1,
+    uptime_pct: 99.2,
+  },
+};
+
+afterEach(() => {
+  window.localStorage.clear();
+  window.history.replaceState({}, "", "/");
+  delete document.documentElement.dataset.theme;
+  vi.restoreAllMocks();
+});
+
+describe("Seismograph", () => {
+  it("handles empty timeline cleanly without NaN coordinates", () => {
+    render(<Seismograph timeline={EMPTY_TIMELINE} windowRange="24h" onWindowChange={vi.fn()} />);
+
+    expect(screen.getByText(/no probe samples in this window yet/i)).toBeInTheDocument();
+  });
+
+  it("renders outage bands and reveals lag-moment detail when a pin is clicked", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <Seismograph timeline={POPULATED_TIMELINE} windowRange="24h" onWindowChange={vi.fn()} />,
+    );
+
+    const svg = container.querySelector("svg[data-seismograph='true']");
+    expect(svg).not.toBeNull();
+    expect(svg?.innerHTML).not.toContain("NaN");
+    expect(container.querySelectorAll("rect[data-outage-band='true']")).toHaveLength(1);
+
+    const pinButton = screen.getByRole("button", { name: /call froze/i });
+    await user.click(pinButton);
+
+    expect(pinButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Video call stalled for 8 seconds.")).toBeInTheDocument();
+    expect(screen.getByText(/ISP Line Issue/i)).toBeInTheDocument();
+    expect(screen.getByText(/Incident #7/i)).toBeInTheDocument();
+  });
+});
+
+describe("App shell, ForensicPanel, and theme persistence", () => {
+  it("switches between Calm and Forensic views, toggles theme, and persists remote node config", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(
+      NODE_CONFIG_STORAGE_KEY,
+      JSON.stringify({
+        mode: "fixture",
+        baseUrl: "",
+        bearerToken: "",
+        label: "Sample Data",
+      }),
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Router is healthy; ISP first hop is dropping packets."),
+      ).toBeInTheDocument();
+    });
+
+    const themeBtn = screen.getByRole("button", { name: /switch to (dark|light) theme/i });
+    const initialTheme = document.documentElement.dataset.theme ?? "light";
+    await user.click(themeBtn);
+    const nextTheme = initialTheme === "dark" ? "light" : "dark";
+    expect(document.documentElement.dataset.theme).toBe(nextTheme);
+    expect(window.localStorage.getItem("lineproof.theme")).toBe(nextTheme);
+
+    await user.click(screen.getByRole("button", { name: /^forensic$/i }));
+
+    const forensicRegion = screen.getByRole("region", { name: /forensic diagnostics/i });
+    expect(within(forensicRegion).getByText("20.5 ms")).toBeInTheDocument();
+    expect(within(forensicRegion).getByText("62.4 ms")).toBeInTheDocument();
+    expect(within(forensicRegion).getByText("78.8 ms")).toBeInTheDocument();
+    expect(within(forensicRegion).getByText(/chain verified/i)).toBeInTheDocument();
+    expect(within(forensicRegion).getByText(/24\.5 ms/)).toBeInTheDocument();
+    expect(within(forensicRegion).getByText(/17\.8 ms/)).toBeInTheDocument();
+
+    await user.click(within(forensicRegion).getByRole("button", { name: /remote node/i }));
+    const urlInput = within(forensicRegion).getByLabelText(/node url/i);
+    const tokenInput = within(forensicRegion).getByLabelText(/bearer token/i);
+    const labelInput = within(forensicRegion).getByLabelText(/node label/i);
+
+    fireEvent.change(labelInput, { target: { value: "ThinkPad Server" } });
+    fireEvent.change(urlInput, { target: { value: "ftp://invalid.local" } });
+    await user.click(within(forensicRegion).getByRole("button", { name: /save and connect/i }));
+    expect(
+      within(forensicRegion).getByText(/only http:\/\/ and https:\/\/ urls/i),
+    ).toBeInTheDocument();
+
+    fireEvent.change(urlInput, { target: { value: "http://192.168.1.40:7420/" } });
+    fireEvent.change(tokenInput, { target: { value: "a".repeat(64) } });
+
+    const savedBefore = window.localStorage.getItem(NODE_CONFIG_STORAGE_KEY);
+    expect(savedBefore).toContain("fixture");
+
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+    await user.click(within(forensicRegion).getByRole("button", { name: /save and connect/i }));
+
+    await waitFor(() => {
+      const saved = JSON.parse(
+        window.localStorage.getItem(NODE_CONFIG_STORAGE_KEY) ?? "{}",
+      ) as Record<string, string>;
+      expect(saved.mode).toBe("remote");
+      expect(saved.baseUrl).toBe("http://192.168.1.40:7420");
+      expect(saved.label).toBe("ThinkPad Server");
+      expect(saved.bearerToken).toBe("a".repeat(64));
+    });
+  });
+});
+
+describe("createHttpClient auth and SSE lifecycle", () => {
+  it("sends Bearer token, parses chunked SSE snapshot events, and aborts cleanly", async () => {
+    const sampleSnap: SnapshotResponse = {
+      ts_ms: 1766148000000,
+      online: true,
+      fault_domain: "healthy",
+      router_healthy: true,
+      verdict_text: "All layers healthy.",
+      chain: [],
+      readiness: {
+        video_calls: "smooth",
+        gaming: "smooth",
+        streaming: "smooth",
+        browsing: "smooth",
+      },
+      anycast_ms: 18.2,
+      anycast_jitter_ms: 1.4,
+      anycast_loss_pct: 0,
+      anycast_results: [],
+      dns: {
+        sys_dns_ms: 15,
+        sys_dns_failed: false,
+        direct_dns_ms: 14,
+        direct_dns_failed: false,
+        delta_ms: 1,
+      },
+      node: {
+        mode: "daemon",
+        version: "0.1.0",
+        uptime_s: 10,
+        interface_name: "eth0",
+        link_type: "ethernet",
+        dns_servers: [],
+      },
+    };
+
+    let capturedSignal: AbortSignal | undefined;
+    const seenHeaders: string[] = [];
+    const encoder = new TextEncoder();
+    const rawEvent = `event: snapshot\ndata: ${JSON.stringify(sampleSnap)}\n\n`;
+    const midpoint = Math.floor(rawEvent.length / 2);
+
+    const mockFetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      seenHeaders.push(headers.get("Authorization") ?? "");
+      if (String(_input).includes("/api/v1/stream")) {
+        capturedSignal = init?.signal ?? undefined;
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(rawEvent.slice(0, midpoint)));
+            setTimeout(() => {
+              controller.enqueue(encoder.encode(rawEvent.slice(midpoint)));
+            }, 5);
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        });
+      }
+      return new Response(JSON.stringify(sampleSnap), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    const client = createHttpClient({
+      baseUrl: "http://192.168.1.40:7420",
+      bearerToken: "secret-token-value",
+      fetchImpl: mockFetch,
+    });
+
+    await client.getSnapshot();
+    expect(seenHeaders[0]).toBe("Bearer secret-token-value");
+
+    const received: SnapshotResponse[] = [];
+    const unsubscribe = client.subscribeSnapshots({
+      onSnapshot: (snap) => received.push(snap),
+    });
+
+    await waitFor(() => {
+      expect(received).toHaveLength(1);
+    });
+    expect(received[0].verdict_text).toBe("All layers healthy.");
+    expect(seenHeaders[1]).toBe("Bearer secret-token-value");
+
+    unsubscribe();
+    expect(capturedSignal?.aborted).toBe(true);
+  });
+
+  it("stops retrying immediately on HTTP 401 unauthorized stream responses", async () => {
+    vi.useFakeTimers();
+    const states: string[] = [];
+    const mockFetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: "unauthorized", code: "unauthorized" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+
+    const client = createHttpClient({
+      baseUrl: "http://192.168.1.40:7420",
+      bearerToken: "bad-token",
+      fetchImpl: mockFetch,
+    });
+
+    const unsubscribe = client.subscribeSnapshots({
+      onSnapshot: vi.fn(),
+      onConnectionChange: (state) => states.push(state),
+    });
+
+    await vi.runAllTimersAsync();
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(states).toContain("unauthorized");
+
+    unsubscribe();
+    vi.useRealTimers();
+  });
+});

@@ -1,0 +1,414 @@
+import { useEffect, useId, useState } from "react";
+import type { FormEvent } from "react";
+import type {
+  Incident,
+  SnapshotResponse,
+  TimelineResponse,
+  VerifyResponse,
+} from "../types/api";
+import {
+  formatDateTime,
+  formatDuration,
+  formatFaultDomain,
+  formatMs,
+  formatPct,
+  truncateHash,
+} from "../lib/format";
+import type { ConnectionMode, NodeConfig } from "../lib/client";
+import { validateBaseUrl } from "../lib/client";
+import {
+  CheckCircleIcon,
+  RefreshIcon,
+  ServerIcon,
+  ShieldIcon,
+  XCircleIcon,
+} from "./Icons";
+
+const INCIDENT_PAGE_SIZE = 50;
+
+export interface ForensicPanelProps {
+  snapshot: SnapshotResponse | null;
+  timeline: TimelineResponse | null;
+  incidents: Incident[];
+  verify: VerifyResponse | null;
+  verifying: boolean;
+  onVerify: () => void;
+  nodeConfig: NodeConfig;
+  onSaveNodeConfig: (config: NodeConfig) => void;
+}
+
+/** Progressive-disclosure forensic panel with percentiles, DNS diff, ledger, and node switcher. */
+export function ForensicPanel({
+  snapshot,
+  timeline,
+  incidents,
+  verify,
+  verifying,
+  onVerify,
+  nodeConfig,
+  onSaveNodeConfig,
+}: ForensicPanelProps) {
+  const [visibleIncidents, setVisibleIncidents] = useState(INCIDENT_PAGE_SIZE);
+  const [draftMode, setDraftMode] = useState<ConnectionMode>(nodeConfig.mode);
+  const [draftLabel, setDraftLabel] = useState(nodeConfig.label);
+  const [draftUrl, setDraftUrl] = useState(nodeConfig.baseUrl);
+  const [draftToken, setDraftToken] = useState(nodeConfig.bearerToken);
+  const [nodeError, setNodeError] = useState<string | null>(null);
+
+  const labelId = useId();
+  const urlId = useId();
+  const tokenId = useId();
+
+  useEffect(() => {
+    setDraftMode(nodeConfig.mode);
+    setDraftLabel(nodeConfig.label);
+    setDraftUrl(nodeConfig.baseUrl);
+    setDraftToken(nodeConfig.bearerToken);
+    setNodeError(null);
+  }, [nodeConfig]);
+
+  const percentiles = timeline?.percentiles;
+  const displayedIncidents = incidents.slice(0, visibleIncidents);
+  const remainingIncidents = Math.max(0, incidents.length - displayedIncidents.length);
+
+  function handleNodeSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (draftMode === "remote") {
+      const check = validateBaseUrl(draftUrl);
+      if (!check.ok) {
+        setNodeError(check.error);
+        return;
+      }
+      if (check.normalized === "") {
+        setNodeError("Enter the remote daemon URL (for example http://192.168.1.40:7420).");
+        return;
+      }
+      setNodeError(null);
+      onSaveNodeConfig({
+        mode: "remote",
+        baseUrl: check.normalized,
+        bearerToken: draftToken.trim(),
+        label: draftLabel.trim() || "Remote Node",
+      });
+      return;
+    }
+
+    setNodeError(null);
+    if (draftMode === "fixture") {
+      onSaveNodeConfig({
+        mode: "fixture",
+        baseUrl: "",
+        bearerToken: "",
+        label: draftLabel.trim() || "Sample Data",
+      });
+      return;
+    }
+
+    onSaveNodeConfig({
+      mode: "local",
+      baseUrl: "",
+      bearerToken: "",
+      label: draftLabel.trim() || "This Device",
+    });
+  }
+
+  return (
+    <section
+      className="flex flex-col gap-4"
+      aria-label="Forensic diagnostics"
+    >
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="lp-surface p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-ink m-0">Latency percentiles</h2>
+            <span className="text-xs text-ink-muted tabular-nums">
+              {percentiles ? `${percentiles.sample_count} samples` : "N/A"}
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div className="lp-sunken p-3 flex flex-col gap-1">
+              <span className="text-xs text-ink-muted">p50</span>
+              <data className="text-lg font-semibold text-ink tabular-nums">
+                {formatMs(percentiles?.p50_ms)}
+              </data>
+            </div>
+            <div className="lp-sunken p-3 flex flex-col gap-1">
+              <span className="text-xs text-ink-muted">p95</span>
+              <data className="text-lg font-semibold text-ink tabular-nums">
+                {formatMs(percentiles?.p95_ms)}
+              </data>
+            </div>
+            <div className="lp-sunken p-3 flex flex-col gap-1">
+              <span className="text-xs text-ink-muted">p99</span>
+              <data className="text-lg font-semibold text-ink tabular-nums">
+                {formatMs(percentiles?.p99_ms)}
+              </data>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted tabular-nums">
+            <span>Average loss: {formatPct(percentiles?.avg_loss_pct)}</span>
+            <span>Uptime: {formatPct(percentiles?.uptime_pct)}</span>
+          </div>
+        </div>
+
+        <div className="lp-surface p-5 flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-ink m-0">DNS resolver diff</h2>
+            <span className="text-xs text-ink-muted">System vs direct</span>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div className="lp-sunken p-3 flex flex-col gap-1">
+              <span className="text-xs text-ink-muted">System DNS</span>
+              <data className="text-lg font-semibold text-ink tabular-nums">
+                {snapshot?.dns.sys_dns_failed ? "Failed" : formatMs(snapshot?.dns.sys_dns_ms)}
+              </data>
+            </div>
+            <div className="lp-sunken p-3 flex flex-col gap-1">
+              <span className="text-xs text-ink-muted">Direct DNS</span>
+              <data className="text-lg font-semibold text-ink tabular-nums">
+                {snapshot?.dns.direct_dns_failed
+                  ? "Failed"
+                  : formatMs(snapshot?.dns.direct_dns_ms)}
+              </data>
+            </div>
+            <div className="lp-sunken p-3 flex flex-col gap-1">
+              <span className="text-xs text-ink-muted">Delta</span>
+              <data className="text-lg font-semibold text-ink tabular-nums">
+                {formatMs(snapshot?.dns.delta_ms)}
+              </data>
+            </div>
+          </div>
+          <p className="text-xs text-ink-muted m-0">
+            Active resolvers:{" "}
+            {snapshot && snapshot.node.dns_servers.length > 0
+              ? snapshot.node.dns_servers.join(", ")
+              : "not reported"}
+          </p>
+        </div>
+      </div>
+
+      <div className="lp-surface p-5 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-base font-semibold text-ink m-0 flex items-center gap-2">
+              <ShieldIcon size={18} />
+              <span>Tamper-evident ledger</span>
+            </h2>
+            <p className="text-xs text-ink-muted m-0 font-mono tabular-nums">
+              {verify
+                ? `Head ${truncateHash(verify.head_hash)} (${verify.entries_checked} entries)`
+                : "Verification not loaded yet"}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {verify && (
+              <span
+                className={
+                  verify.valid ? "lp-badge lp-badge-success" : "lp-badge lp-badge-danger"
+                }
+              >
+                {verify.valid ? <CheckCircleIcon size={14} /> : <XCircleIcon size={14} />}
+                <span>
+                  {verify.valid
+                    ? "Chain verified"
+                    : `Broken at #${verify.first_broken_seq ?? "?"}`}
+                </span>
+              </span>
+            )}
+            <button
+              type="button"
+              className="lp-btn pressable"
+              onClick={onVerify}
+              disabled={verifying}
+            >
+              <RefreshIcon size={16} />
+              <span>{verifying ? "Verifying..." : "Verify now"}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="lp-surface p-5 flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-semibold text-ink m-0">Recorded incidents</h2>
+          <span className="text-xs text-ink-muted tabular-nums">{incidents.length} total</span>
+        </div>
+
+        {incidents.length === 0 ? (
+          <p className="text-sm text-ink-muted m-0">
+            No completed or active incidents recorded in this window.
+          </p>
+        ) : (
+          <>
+            <div className="lp-table-wrap">
+              <table className="lp-table">
+                <thead>
+                  <tr>
+                    <th scope="col">ID</th>
+                    <th scope="col">Started</th>
+                    <th scope="col">Duration</th>
+                    <th scope="col">Fault domain</th>
+                    <th scope="col">Peak loss</th>
+                    <th scope="col">Peak RTT</th>
+                    <th scope="col">Router</th>
+                    <th scope="col">Summary</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {displayedIncidents.map((inc) => (
+                    <tr key={inc.id}>
+                      <td className="font-mono tabular-nums">#{inc.id}</td>
+                      <td className="whitespace-nowrap tabular-nums">
+                        {formatDateTime(inc.start_ts_ms)}
+                      </td>
+                      <td className="whitespace-nowrap tabular-nums">
+                        {inc.end_ts_ms === null ? "Ongoing" : formatDuration(inc.duration_s)}
+                      </td>
+                      <td className="whitespace-nowrap">{formatFaultDomain(inc.fault_domain)}</td>
+                      <td className="whitespace-nowrap tabular-nums">
+                        {formatPct(inc.peak_loss_pct)}
+                      </td>
+                      <td className="whitespace-nowrap tabular-nums">
+                        {formatMs(inc.peak_rtt_ms)}
+                      </td>
+                      <td className="whitespace-nowrap">
+                        {inc.router_healthy ? "Healthy" : "Issue"}
+                      </td>
+                      <td>{inc.summary}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {remainingIncidents > 0 && (
+              <div>
+                <button
+                  type="button"
+                  className="lp-btn pressable"
+                  onClick={() => setVisibleIncidents((prev) => prev + INCIDENT_PAGE_SIZE)}
+                >
+                  Show more ({remainingIncidents} remaining)
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      <form
+        className="lp-surface p-5 flex flex-col gap-4"
+        onSubmit={handleNodeSubmit}
+        aria-label="Node switcher"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold text-ink m-0 flex items-center gap-2">
+            <ServerIcon size={18} />
+            <span>Node connection</span>
+          </h2>
+          <span className="text-xs text-ink-muted">
+            Active: {nodeConfig.label}
+          </span>
+        </div>
+
+        <div className="lp-segmented w-fit" role="group" aria-label="Node source">
+          <button
+            type="button"
+            className="lp-seg-btn pressable"
+            aria-pressed={draftMode === "local"}
+            onClick={() => {
+              setDraftMode("local");
+              setNodeError(null);
+            }}
+          >
+            This Device
+          </button>
+          <button
+            type="button"
+            className="lp-seg-btn pressable"
+            aria-pressed={draftMode === "remote"}
+            onClick={() => {
+              setDraftMode("remote");
+              setNodeError(null);
+            }}
+          >
+            Remote Node
+          </button>
+          <button
+            type="button"
+            className="lp-seg-btn pressable"
+            aria-pressed={draftMode === "fixture"}
+            onClick={() => {
+              setDraftMode("fixture");
+              setNodeError(null);
+            }}
+          >
+            Sample Data
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div className="flex flex-col gap-1">
+            <label htmlFor={labelId} className="text-xs font-medium text-ink-muted">
+              Node label
+            </label>
+            <input
+              id={labelId}
+              type="text"
+              className="lp-input"
+              value={draftLabel}
+              onChange={(event) => setDraftLabel(event.target.value)}
+              placeholder="ThinkPad Server"
+            />
+          </div>
+
+          {draftMode === "remote" && (
+            <>
+              <div className="flex flex-col gap-1">
+                <label htmlFor={urlId} className="text-xs font-medium text-ink-muted">
+                  Node URL
+                </label>
+                <input
+                  id={urlId}
+                  type="url"
+                  className="lp-input font-mono"
+                  value={draftUrl}
+                  onChange={(event) => setDraftUrl(event.target.value)}
+                  placeholder="http://192.168.1.40:7420"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label htmlFor={tokenId} className="text-xs font-medium text-ink-muted">
+                  Bearer token
+                </label>
+                <input
+                  id={tokenId}
+                  type="password"
+                  className="lp-input font-mono"
+                  value={draftToken}
+                  onChange={(event) => setDraftToken(event.target.value)}
+                  placeholder="64-character pairing token"
+                  autoComplete="off"
+                />
+              </div>
+            </>
+          )}
+        </div>
+
+        {nodeError && (
+          <p role="alert" className="text-sm text-danger m-0">
+            {nodeError}
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-ink-muted">
+            Remote pairing tokens are stored locally in this browser only.
+          </span>
+          <button type="submit" className="lp-btn lp-btn-ink pressable">
+            Save and connect
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}

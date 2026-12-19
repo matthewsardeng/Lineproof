@@ -2,10 +2,11 @@
 
 ## Kickoff Header
 - **Locked Project Root:** `/home/matt/Documents/Work/Lineproof`
-- **Recommended Model:** `Helium (High)`
+- **Model Tier:** `visual-fast` *(hint: `Helium (High)`)*
 - **Branch:** `feat/m3b-tactile-paper-ui` (from updated `main` after M2 merge)
-- **Parallel Safety:** `Parallel-Safe with M3A (if running alongside M3A, use git worktree: git worktree add ../Lineproof-wt-m3b -b feat/m3b-tactile-paper-ui)`
+- **Parallel Safety:** `Parallel-Safe with M3A (track=ui; use git worktree ../Lineproof-wt-m3b when running alongside M3A)`
 - **Active Skills:** `sardine-mode`, `sardine-design`, `sardine-review`, `sardine-github`
+- **Shell PATH Preflight:** `export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"`
 
 ## Read First
 - `.antigravity/state.md`
@@ -49,6 +50,9 @@ Build the entire human-centered React + TypeScript + Tailwind frontend in `ui/` 
 4. Implement `Seismograph`, `ForensicPanel` (including Node Switcher persistence in `localStorage`), and responsive `App.tsx` (`Calm` / `Forensic` toggle + Light/Dark toggle).
 5. Run `pnpm typecheck && pnpm test && pnpm build` and verify zero bundle warnings or anti-slop violations.
 
+## Overlooked-Bug & Edge-Case Sweep (Mandatory Before Proof Gate)
+- Audit for EventSource/SSE reconnection leaks on unmount, theme flash on first paint, `<dialog>` focus-trap/Escape focus-return bugs, mobile `360px` horizontal overflow, empty/offline state rendering, and `CLS` shifts in `Seismograph`.
+
 ## Verification Commands (Must Run Fresh After Final Edit)
 ```bash
 (cd /home/matt/Documents/Work/Lineproof/ui && pnpm typecheck && pnpm test && pnpm build)
@@ -58,7 +62,8 @@ Build the entire human-centered React + TypeScript + Tailwind frontend in `ui/` 
 - If this session exceeds ~25-30 turns or hits Strike-2 on the same assumption: STOP, rewrite `.antigravity/state.md` (`<= 35` lines), commit WIP on `feat/m3b-tactile-paper-ui`, and hand off to a fresh chat.
 
 ## Exit Gate
-1. `pnpm typecheck`, `pnpm test`, and `pnpm build` pass fresh after final edit.
+1. Overlooked-Bug Sweep completed; `pnpm typecheck`, `pnpm test`, and `pnpm build` pass fresh after final edit.
 2. Run `sardine-review` anti-slop & security preflight (zero hardcoded colors outside `tokens.css`, zero gradients, zero `U+2014` em dashes).
-3. Check off `M3B` in `docs/PLAN.md` and update `.antigravity/state.md` (`<= 35` lines).
+3. Update ONLY `M3B` to `"status": "done"` in `docs/roadmap/state.json`, check off `M3B` in `docs/PLAN.md`, rewrite `.antigravity/state.md` (`<= 35` lines), and run `validate-roadmap.py`.
 4. Push `feat/m3b-tactile-paper-ui` and open a Draft PR (`gh pr create --draft`) with `## Summary` and exact `## Verification` output.
+5. STOP strictly after M3B and return a `<= 15`-line summary (what passed, Draft PR URL, next milestone).

@@ -2,10 +2,11 @@
 
 ## Kickoff Header
 - **Locked Project Root:** `/home/matt/Documents/Work/Lineproof`
-- **Recommended Model:** `Orchestrator (Neon)`
+- **Model Tier:** `planner-executor` *(hint: `Orchestrator (Neon High planner + Helium High executor)`)*
 - **Branch:** `feat/m2-prober-and-contracts` (from updated `main` after M1 merge)
 - **Parallel Safety:** `Sequential (Phase A Contract Freeze)`
 - **Active Skills:** `sardine-mode`, `sardine-review`, `sardine-github`
+- **Shell PATH Preflight:** `export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"`
 
 ## Read First
 - `.antigravity/state.md`
@@ -42,6 +43,9 @@ Implement the unprivileged 5-layer network topology discovery and concurrent pro
 4. Implement `contracts.rs`, emit/test JSON round-trips against `docs/contracts/api-v1.json`, and write `ui/src/types/api.ts`.
 5. Run one live non-root smoke test on this Linux host verifying real gateway, anycast RTT, and dual DNS latency without errors.
 
+## Overlooked-Bug & Edge-Case Sweep (Mandatory Before Proof Gate)
+- Audit for zombie subprocesses (`traceroute`/`tracert` timeouts), unclosed TCP/UDP sockets, async cancellation races, IPv6/dual-stack route parsing quirks, offline/VPN gateway changes, and Rust-to-TypeScript DTO schema drift.
+
 ## Verification Commands (Must Run Fresh After Final Edit)
 ```bash
 (cd /home/matt/Documents/Work/Lineproof && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings)
@@ -51,7 +55,8 @@ Implement the unprivileged 5-layer network topology discovery and concurrent pro
 - If this session exceeds ~25-30 turns or hits Strike-2 on the same assumption: STOP, rewrite `.antigravity/state.md` (`<= 35` lines), commit WIP on `feat/m2-prober-and-contracts`, and hand off to a fresh chat.
 
 ## Exit Gate
-1. `cargo test --workspace`, `cargo clippy`, and live Linux unprivileged probe smoke test pass fresh after final edit.
+1. Overlooked-Bug Sweep completed; `cargo test --workspace`, `cargo clippy`, and live Linux unprivileged probe smoke test pass fresh after final edit.
 2. `contracts.rs`, `docs/contracts/api-v1.json`, and `ui/src/types/api.ts` are strictly aligned and frozen.
-3. Check off `M2` in `docs/PLAN.md` and update `.antigravity/state.md` (`<= 35` lines) noting `M3A` and `M3B` are now unlocked for parallel execution.
+3. Update ONLY `M2` to `"status": "done"` in `docs/roadmap/state.json`, check off `M2` in `docs/PLAN.md`, rewrite `.antigravity/state.md` (`<= 35` lines) noting `M3A` and `M3B` are unlocked in parallel, and run `validate-roadmap.py`.
 4. Push `feat/m2-prober-and-contracts` and open a Draft PR (`gh pr create --draft`) with `## Summary` and exact `## Verification` output.
+5. STOP strictly after M2 and return a `<= 15`-line summary (what passed, Draft PR URL, next parallel milestones `M3A || M3B`).

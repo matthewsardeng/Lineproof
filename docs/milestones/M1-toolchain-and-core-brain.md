@@ -2,10 +2,11 @@
 
 ## Kickoff Header
 - **Locked Project Root:** `/home/matt/Documents/Work/Lineproof`
-- **Recommended Model:** `Orchestrator (Neon)`
+- **Model Tier:** `planner-executor` *(hint: `Orchestrator (Neon High planner + Helium High executor)`)*
 - **Branch:** `feat/m1-core-brain` (from `main`)
 - **Parallel Safety:** `Sequential (Phase A Foundation)`
 - **Active Skills:** `sardine-mode`, `sardine-review`, `sardine-github`
+- **Shell PATH Preflight:** `export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"`
 
 ## Read First
 - `.antigravity/state.md`
@@ -37,6 +38,9 @@ Install the Rust toolchain on Omarchy Linux if missing, scaffold the Cargo works
 3. Write failing tests in `blame.rs` covering all 7 `FaultDomain` classifications (healthy, local link down, router spike/loss, ISP hop-2 loss with healthy router, upstream anycast consensus >= 2 targets failing, ISP DNS stall vs healthy direct DNS, total offline) plus all 4 `ActivityReadiness` grades (`VideoCalls`, `Gaming`, `Streaming`, `Browsing`). Implement `model.rs` and `blame.rs` to green.
 4. Write failing tests in `store.rs` covering WAL mode, 90-day retention pruning, incident start/coalesce/close lifecycle, user lag moment bookmarking, and SHA-256 ledger verification (valid chain passes; mutating 1 byte in `payload_json` fails with exact broken `seq`). Implement `store.rs` to green.
 
+## Overlooked-Bug & Edge-Case Sweep (Mandatory Before Proof Gate)
+- Audit for SQLite WAL lock contention, clock-skew or out-of-order timestamps in incident coalescing, canonical JSON serialization stability in SHA-256 hashing, NaN/Inf RTT edge cases, and integer overflow on durations.
+
 ## Verification Commands (Must Run Fresh After Final Edit)
 ```bash
 (cd /home/matt/Documents/Work/Lineproof && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings)
@@ -46,7 +50,8 @@ Install the Rust toolchain on Omarchy Linux if missing, scaffold the Cargo works
 - If this session exceeds ~25-30 turns or hits Strike-2 on the same assumption: STOP, rewrite `.antigravity/state.md` (`<= 35` lines), commit WIP on `feat/m1-core-brain`, and hand off to a fresh chat.
 
 ## Exit Gate
-1. `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings` pass fresh after final edit.
+1. Overlooked-Bug Sweep completed; `cargo test --workspace` and `cargo clippy --workspace --all-targets -- -D warnings` pass fresh after final edit.
 2. Run `sardine-review` security/deslop preflight (formal comments only, zero untracked temp artifacts).
-3. Check off `M1` in `docs/PLAN.md` and update `.antigravity/state.md` (`<= 35` lines) pointing to `M2`.
+3. Update ONLY `M1` to `"status": "done"` in `docs/roadmap/state.json` (with `completed_at`, `commit`, `verification_note`), check off `M1` in `docs/PLAN.md`, rewrite `.antigravity/state.md` (`<= 35` lines), and run `validate-roadmap.py`.
 4. Push `feat/m1-core-brain` and open a Draft PR (`gh pr create --draft`) with `## Summary` and exact `## Verification` output.
+5. STOP strictly after M1 and return a `<= 15`-line summary (what passed, Draft PR URL, next milestone `M2`).

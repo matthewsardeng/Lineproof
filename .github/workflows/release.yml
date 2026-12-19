@@ -1,0 +1,190 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x86_64
+            tauri_bundles: deb,appimage
+          - os: macos-latest
+            target: macos-aarch64
+            tauri_bundles: dmg
+          - os: windows-latest
+            target: windows-x86_64
+            tauri_bundles: msi
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux desktop dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            pkg-config
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            ui/pnpm-lock.yaml
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-${{ matrix.target }}
+
+      - name: Install JS dependencies and build UI
+        shell: bash
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --dir ui install --frozen-lockfile
+          pnpm --dir ui build
+
+      - name: Build release lineproofd
+        shell: bash
+        run: cargo build --release -p lineproofd
+
+      - name: Build Tauri desktop installers
+        shell: bash
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: pnpm tauri build --bundles "${{ matrix.tauri_bundles }}"
+
+      - name: Package Unix release artifacts
+        if: runner.os != 'Windows'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          RUNNER_OS_NAME: ${{ runner.os }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME}"
+          else
+            VERSION="v$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
+          fi
+          STAGE="$(mktemp -d)"
+          trap 'rm -rf "$STAGE"' EXIT
+          mkdir -p release-assets
+          cp target/release/lineproofd LICENSE "$STAGE/"
+          if [[ "$RUNNER_OS_NAME" == "Linux" ]]; then
+            cp deploy/systemd/lineproofd.service "$STAGE/"
+            find target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' -exec cp {} release-assets/ \;
+            find target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -exec cp {} release-assets/ \;
+          else
+            cp deploy/launchd/com.lineproof.daemon.plist "$STAGE/"
+            find target/release/bundle/dmg -maxdepth 1 -type f -name '*.dmg' -exec cp {} release-assets/ \;
+          fi
+          tar -C "$STAGE" -czf "release-assets/lineproofd-${VERSION}-${TARGET}.tar.gz" .
+          ls -la release-assets
+
+      - name: Package Windows release artifacts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_REF -like 'refs/tags/v*') {
+            $Version = $env:GITHUB_REF_NAME
+          } else {
+            $CargoToml = Get-Content -Raw Cargo.toml
+            if ($CargoToml -match '(?m)^version = "([^"]+)"') {
+              $Version = "v$($Matches[1])"
+            } else {
+              throw 'Failed to read version from Cargo.toml'
+            }
+          }
+          $Stage = Join-Path $env:RUNNER_TEMP "lineproofd-stage"
+          if (Test-Path $Stage) { Remove-Item -Recurse -Force $Stage }
+          New-Item -ItemType Directory -Force -Path $Stage | Out-Null
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          Copy-Item target\release\lineproofd.exe $Stage\
+          Copy-Item deploy\windows\install-task.ps1 $Stage\
+          Copy-Item LICENSE $Stage\
+          Compress-Archive -Path (Join-Path $Stage '*') -DestinationPath "release-assets\lineproofd-$Version-$env:TARGET.zip" -Force
+          Get-ChildItem -Path target\release\bundle\msi -Filter '*.msi' -File | Copy-Item -Destination release-assets\
+          Get-ChildItem -Path release-assets
+
+      - name: Upload platform artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lineproof-${{ matrix.target }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  publish:
+    name: Checksums & GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate and verify SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload checksums artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lineproof-checksums
+          path: dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Lineproof $GITHUB_REF_NAME" \
+            --generate-notes

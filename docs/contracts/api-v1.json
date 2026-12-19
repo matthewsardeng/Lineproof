@@ -1,0 +1,431 @@
+{
+  "contract_version": "v1",
+  "default_listen": "127.0.0.1:7420",
+  "endpoints": {
+    "status": {
+      "online": true,
+      "fault_domain": "isp_access",
+      "avg_rtt_ms": 21.4,
+      "loss_1h_pct": 1.2,
+      "outages_24h": 2
+    },
+    "snapshot": {
+      "ts_ms": 1766148000000,
+      "online": true,
+      "fault_domain": "isp_access",
+      "router_healthy": true,
+      "verdict_text": "Router is healthy; ISP first hop is dropping packets.",
+      "chain": [
+        {
+          "id": "device",
+          "label": "Your Device",
+          "status": "healthy",
+          "endpoint": "wlp62s0",
+          "rtt_ms": null,
+          "detail": "wifi link active"
+        },
+        {
+          "id": "router",
+          "label": "Router",
+          "status": "healthy",
+          "endpoint": "192.168.1.1",
+          "rtt_ms": 1.4,
+          "detail": "1.4 ms RTT"
+        },
+        {
+          "id": "isp_line",
+          "label": "ISP Line",
+          "status": "down",
+          "endpoint": "10.56.0.1",
+          "rtt_ms": null,
+          "detail": "ISP hop dropping probes"
+        },
+        {
+          "id": "internet",
+          "label": "Internet",
+          "status": "healthy",
+          "endpoint": "anycast quorum",
+          "rtt_ms": 21.4,
+          "detail": "21.4 ms avg, 0.0% loss"
+        },
+        {
+          "id": "dns",
+          "label": "DNS",
+          "status": "healthy",
+          "endpoint": "192.168.1.1",
+          "rtt_ms": 24.5,
+          "detail": "sys 24.5 ms vs direct 17.8 ms"
+        }
+      ],
+      "readiness": {
+        "video_calls": "risky",
+        "gaming": "risky",
+        "streaming": "smooth",
+        "browsing": "smooth"
+      },
+      "anycast_ms": 21.4,
+      "anycast_jitter_ms": 3.2,
+      "anycast_loss_pct": 0.0,
+      "anycast_results": [
+        {
+          "target": "1.1.1.1:443",
+          "rtt_ms": 19.2,
+          "reachable": true
+        },
+        {
+          "target": "8.8.8.8:443",
+          "rtt_ms": 21.5,
+          "reachable": true
+        },
+        {
+          "target": "9.9.9.9:443",
+          "rtt_ms": 23.5,
+          "reachable": true
+        }
+      ],
+      "dns": {
+        "sys_dns_ms": 24.5,
+        "sys_dns_failed": false,
+        "direct_dns_ms": 17.8,
+        "direct_dns_failed": false,
+        "delta_ms": 6.7
+      },
+      "node": {
+        "mode": "daemon",
+        "version": "0.1.0",
+        "uptime_s": 86400,
+        "interface_name": "wlp62s0",
+        "link_type": "wifi",
+        "dns_servers": [
+          "127.0.0.53",
+          "192.168.1.1"
+        ]
+      }
+    },
+    "timeline": {
+      "window": "24h",
+      "start_ts_ms": 1766061600000,
+      "end_ts_ms": 1766148000000,
+      "points": [
+        {
+          "ts_ms": 1766147940000,
+          "fault_domain": "healthy",
+          "gateway_ms": 1.3,
+          "isp_hop_ms": 9.8,
+          "anycast_ms": 19.5,
+          "anycast_jitter_ms": 1.8,
+          "anycast_loss_pct": 0.0,
+          "sys_dns_ms": 21.0,
+          "direct_dns_ms": 17.2
+        },
+        {
+          "ts_ms": 1766148000000,
+          "fault_domain": "isp_access",
+          "gateway_ms": 1.4,
+          "isp_hop_ms": null,
+          "anycast_ms": 21.4,
+          "anycast_jitter_ms": 3.2,
+          "anycast_loss_pct": 0.0,
+          "sys_dns_ms": 24.5,
+          "direct_dns_ms": 17.8
+        }
+      ],
+      "outage_bands": [
+        {
+          "incident_id": 7,
+          "start_ts_ms": 1766147970000,
+          "end_ts_ms": null,
+          "fault_domain": "isp_access",
+          "router_healthy": true,
+          "summary": "Router is healthy; ISP first hop is dropping packets."
+        }
+      ],
+      "moments": [
+        {
+          "id": 3,
+          "ts_ms": 1766147990000,
+          "tag": "call_froze",
+          "note": "Video call stalled for 8 seconds.",
+          "linked_incident_id": 7,
+          "verdict_snapshot_json": "{\"fault_domain\":\"isp_access\",\"router_healthy\":true}"
+        }
+      ],
+      "percentiles": {
+        "sample_count": 2,
+        "p50_ms": 20.45,
+        "p95_ms": 21.3,
+        "p99_ms": 21.38,
+        "avg_loss_pct": 0.0,
+        "uptime_pct": 99.2
+      }
+    },
+    "incidents": {
+      "window": "24h",
+      "incidents": [
+        {
+          "id": 7,
+          "start_ts_ms": 1766147970000,
+          "end_ts_ms": 1766148090000,
+          "duration_s": 120,
+          "fault_domain": "isp_access",
+          "peak_loss_pct": 33.3,
+          "peak_rtt_ms": 182.4,
+          "router_healthy": true,
+          "summary": "Router is healthy; ISP first hop is dropping packets."
+        }
+      ]
+    },
+    "moments": {
+      "window": "24h",
+      "moments": [
+        {
+          "id": 3,
+          "ts_ms": 1766147990000,
+          "tag": "call_froze",
+          "note": "Video call stalled for 8 seconds.",
+          "linked_incident_id": 7,
+          "verdict_snapshot_json": "{\"fault_domain\":\"isp_access\",\"router_healthy\":true}"
+        }
+      ]
+    },
+    "create_moment_request": {
+      "tag": "call_froze",
+      "note": "Video call stalled for 8 seconds."
+    },
+    "create_moment_response": {
+      "moment": {
+        "id": 3,
+        "ts_ms": 1766147990000,
+        "tag": "call_froze",
+        "note": "Video call stalled for 8 seconds.",
+        "linked_incident_id": 7,
+        "verdict_snapshot_json": "{\"fault_domain\":\"isp_access\",\"router_healthy\":true}"
+      },
+      "snapshot": {
+        "ts_ms": 1766148000000,
+        "online": true,
+        "fault_domain": "isp_access",
+        "router_healthy": true,
+        "verdict_text": "Router is healthy; ISP first hop is dropping packets.",
+        "chain": [
+          {
+            "id": "device",
+            "label": "Your Device",
+            "status": "healthy",
+            "endpoint": "wlp62s0",
+            "rtt_ms": null,
+            "detail": "wifi link active"
+          },
+          {
+            "id": "router",
+            "label": "Router",
+            "status": "healthy",
+            "endpoint": "192.168.1.1",
+            "rtt_ms": 1.4,
+            "detail": "1.4 ms RTT"
+          },
+          {
+            "id": "isp_line",
+            "label": "ISP Line",
+            "status": "down",
+            "endpoint": "10.56.0.1",
+            "rtt_ms": null,
+            "detail": "ISP hop dropping probes"
+          },
+          {
+            "id": "internet",
+            "label": "Internet",
+            "status": "healthy",
+            "endpoint": "anycast quorum",
+            "rtt_ms": 21.4,
+            "detail": "21.4 ms avg, 0.0% loss"
+          },
+          {
+            "id": "dns",
+            "label": "DNS",
+            "status": "healthy",
+            "endpoint": "192.168.1.1",
+            "rtt_ms": 24.5,
+            "detail": "sys 24.5 ms vs direct 17.8 ms"
+          }
+        ],
+        "readiness": {
+          "video_calls": "risky",
+          "gaming": "risky",
+          "streaming": "smooth",
+          "browsing": "smooth"
+        },
+        "anycast_ms": 21.4,
+        "anycast_jitter_ms": 3.2,
+        "anycast_loss_pct": 0.0,
+        "anycast_results": [
+          {
+            "target": "1.1.1.1:443",
+            "rtt_ms": 19.2,
+            "reachable": true
+          },
+          {
+            "target": "8.8.8.8:443",
+            "rtt_ms": 21.5,
+            "reachable": true
+          },
+          {
+            "target": "9.9.9.9:443",
+            "rtt_ms": 23.5,
+            "reachable": true
+          }
+        ],
+        "dns": {
+          "sys_dns_ms": 24.5,
+          "sys_dns_failed": false,
+          "direct_dns_ms": 17.8,
+          "direct_dns_failed": false,
+          "delta_ms": 6.7
+        },
+        "node": {
+          "mode": "daemon",
+          "version": "0.1.0",
+          "uptime_s": 86400,
+          "interface_name": "wlp62s0",
+          "link_type": "wifi",
+          "dns_servers": [
+            "127.0.0.53",
+            "192.168.1.1"
+          ]
+        }
+      }
+    },
+    "dossier_request": {
+      "window": "7d",
+      "redact": true,
+      "monthly_fee": 79.99,
+      "currency": "USD",
+      "isp_name": "Example Fiber ISP"
+    },
+    "dossier_response": {
+      "window": "7d",
+      "generated_at_ms": 1766148000000,
+      "redacted": true,
+      "html": "<!doctype html><html><body><div class=\"page\">Lineproof Dossier</div></body></html>",
+      "csv": "ts_ms,fault_domain,gateway_ms,isp_hop_ms,anycast_ms\n",
+      "bundle_json": "{\"entries\":[],\"head_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}",
+      "support_script": "Lineproof verified router health while ISP hop [REDACTED-IP] dropped probes.",
+      "proration": {
+        "monthly_fee": 79.99,
+        "currency": "USD",
+        "billing_days": 30,
+        "total_downtime_s": 7200,
+        "isp_downtime_s": 7200,
+        "isp_downtime_hours": 2.0,
+        "estimated_credit": 0.22
+      },
+      "ledger_fingerprint": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "verify": {
+      "valid": true,
+      "entries_checked": 12,
+      "head_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "first_broken_seq": null
+    },
+    "sse_snapshot_event": {
+      "event": "snapshot",
+      "data": {
+        "ts_ms": 1766148000000,
+        "online": true,
+        "fault_domain": "isp_access",
+        "router_healthy": true,
+        "verdict_text": "Router is healthy; ISP first hop is dropping packets.",
+        "chain": [
+          {
+            "id": "device",
+            "label": "Your Device",
+            "status": "healthy",
+            "endpoint": "wlp62s0",
+            "rtt_ms": null,
+            "detail": "wifi link active"
+          },
+          {
+            "id": "router",
+            "label": "Router",
+            "status": "healthy",
+            "endpoint": "192.168.1.1",
+            "rtt_ms": 1.4,
+            "detail": "1.4 ms RTT"
+          },
+          {
+            "id": "isp_line",
+            "label": "ISP Line",
+            "status": "down",
+            "endpoint": "10.56.0.1",
+            "rtt_ms": null,
+            "detail": "ISP hop dropping probes"
+          },
+          {
+            "id": "internet",
+            "label": "Internet",
+            "status": "healthy",
+            "endpoint": "anycast quorum",
+            "rtt_ms": 21.4,
+            "detail": "21.4 ms avg, 0.0% loss"
+          },
+          {
+            "id": "dns",
+            "label": "DNS",
+            "status": "healthy",
+            "endpoint": "192.168.1.1",
+            "rtt_ms": 24.5,
+            "detail": "sys 24.5 ms vs direct 17.8 ms"
+          }
+        ],
+        "readiness": {
+          "video_calls": "risky",
+          "gaming": "risky",
+          "streaming": "smooth",
+          "browsing": "smooth"
+        },
+        "anycast_ms": 21.4,
+        "anycast_jitter_ms": 3.2,
+        "anycast_loss_pct": 0.0,
+        "anycast_results": [
+          {
+            "target": "1.1.1.1:443",
+            "rtt_ms": 19.2,
+            "reachable": true
+          },
+          {
+            "target": "8.8.8.8:443",
+            "rtt_ms": 21.5,
+            "reachable": true
+          },
+          {
+            "target": "9.9.9.9:443",
+            "rtt_ms": 23.5,
+            "reachable": true
+          }
+        ],
+        "dns": {
+          "sys_dns_ms": 24.5,
+          "sys_dns_failed": false,
+          "direct_dns_ms": 17.8,
+          "direct_dns_failed": false,
+          "delta_ms": 6.7
+        },
+        "node": {
+          "mode": "daemon",
+          "version": "0.1.0",
+          "uptime_s": 86400,
+          "interface_name": "wlp62s0",
+          "link_type": "wifi",
+          "dns_servers": [
+            "127.0.0.53",
+            "192.168.1.1"
+          ]
+        }
+      }
+    },
+    "error": {
+      "error": "missing or invalid bearer token",
+      "code": "unauthorized"
+    }
+  }
+}

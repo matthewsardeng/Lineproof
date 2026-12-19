@@ -1,17 +1,33 @@
-//! Core domain types, deterministic fault-blame evaluation, and tamper-evident storage.
+//! Core domain types, unprivileged probing, deterministic fault-blame evaluation, API contracts, and tamper-evident storage.
 
 pub mod blame;
+pub mod contracts;
 pub mod model;
+pub mod platform;
+pub mod probe;
 pub mod store;
 
 /// Crate version shared by daemon and desktop targets.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use blame::{evaluate, evaluate_with_thresholds, grade_activities, BlameThresholds};
+pub use contracts::{
+    ApiErrorResponse, ApiV1ContractFixture, ApiV1Endpoints, ChainNode, ChainNodeId,
+    ChainNodeStatus, CreateMomentRequest, CreateMomentResponse, DnsComparison, DossierRequest,
+    DossierResponse, IncidentsResponse, MomentsResponse, NodeMetadata, NodeMode, OutageBand,
+    PercentileSummary, ProrationSummary, SnapshotResponse, SseSnapshotEvent, StatusResponse,
+    TimelinePoint, TimelineResponse, TimeWindow, VerifyResponse, CONTRACT_VERSION,
+};
 pub use model::{
     now_utc_ms, ActivityReadiness, AnycastTargetResult, BlameVerdict, FaultDomain, Incident,
     LedgerEntry, LedgerVerification, LinkType, MomentTag, NewProbeSample, ProbeSample,
     ProbeSnapshot, ReadinessGrade, UserMoment,
+};
+pub use platform::{native_platform, BoxFuture, NetworkTopology, PlatformError, PlatformNetwork};
+pub use probe::{
+    build_dns_query, parse_dns_response, DnsResponseStatus, ProbeConfig, ProbeEngine,
+    ProbeTickResult, ProbeTransport, TokioProbeTransport, DEFAULT_ANYCAST_TARGETS,
+    DEFAULT_DIRECT_DNS_SERVER, DEFAULT_DNS_PROBE_HOST, DEFAULT_HOP_PORTS,
 };
 pub use store::{
     canonical_json, compute_entry_hash, verify_ledger_entries, PruneStats, Store, StoreConfig,

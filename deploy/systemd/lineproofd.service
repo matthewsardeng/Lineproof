@@ -1,0 +1,24 @@
+[Unit]
+Description=Lineproof Unprivileged Network Fault-Blame Daemon
+Documentation=https://github.com/matthewsardeng/Lineproof
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=lineproof
+ExecStart=/usr/local/bin/lineproofd run --db /var/lib/lineproof/lineproof.db --listen 127.0.0.1:7420 --token-file /var/lib/lineproof/lan-token
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

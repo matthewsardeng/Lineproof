@@ -2,10 +2,11 @@
 
 ## Kickoff Header
 - **Locked Project Root:** `/home/matt/Documents/Work/Lineproof`
-- **Recommended Model:** `Orchestrator (Neon)`
+- **Model Tier:** `planner-executor` *(hint: `Orchestrator (Neon High planner + Helium Medium/High executor)`)*
 - **Branch:** `feat/m4-desktop-integration` (from updated `main` after BOTH M3A and M3B PRs are merged)
 - **Parallel Safety:** `Integration Gate (Sequential)`
 - **Active Skills:** `sardine-mode`, `sardine-review`, `sardine-github`
+- **Shell PATH Preflight:** `export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"`
 
 ## Read First
 - `.antigravity/state.md`
@@ -13,7 +14,7 @@
 - `docs/PLAN.md` (sections: 2, 3, 4)
 
 ## Goal & Observable Outcome
-Unify the backend (`M3A`) and frontend (`M3B`) into both runtime targets: embed compiled `ui/dist` inside `lineproofd` (via `rust-embed`) so the ThinkPad/headless daemon serves the full dashboard out of one single binary, AND build the native cross-platform Tauri v2 desktop app (`src-tauri/`) linking `lineproof-core` directly in-process with a system tray companion and seamless Local-Engine vs Remote-ThinkPad node switching.
+Unify the backend (`M3A`) and frontend (`M3B`) into both runtime targets: embed compiled `ui/dist` inside `lineproofd` (via `rust-embed`) so the ThinkPad/headless daemon serves the full dashboard out of one single binary, AND build the native cross-platform Tauri v2 desktop app (`src-tauri/`) linking `lineproof-core` directly in-process with a system tray companion and clean Local-Engine vs Remote-ThinkPad node switching.
 
 ## Files Owned (Scope Boundary)
 - Create:
@@ -41,6 +42,9 @@ Unify the backend (`M3A`) and frontend (`M3B`) into both runtime targets: embed 
 3. Scaffold `src-tauri` with Tauri v2 (`tauri`, `tauri-plugin-shell` or native save dialog if needed), link `lineproof-core` in-process, expose typed IPC commands matching `contracts.rs`, and wire the system tray menu + tooltip updates.
 4. Connect `ui/src/lib/tauri-transport.ts` and test both modes: browser against `lineproofd` AND Tauri desktop against in-process `lineproof-core` + remote node connection error handling.
 
+## Overlooked-Bug & Edge-Case Sweep (Mandatory Before Proof Gate)
+- Audit for tray lifecycle shutdown hangs, background prober task leaks when switching between Local Engine and Remote ThinkPad node, invalid remote Bearer token recovery, CSP restrictions blocking SSE/downloads inside Tauri WebView, and `ui/dist` missing-asset panics.
+
 ## Verification Commands (Must Run Fresh After Final Edit)
 ```bash
 (cd /home/matt/Documents/Work/Lineproof/ui && pnpm typecheck && pnpm test && pnpm build) && \
@@ -51,7 +55,8 @@ Unify the backend (`M3A`) and frontend (`M3B`) into both runtime targets: embed 
 - If this session exceeds ~25-30 turns or hits Strike-2 on the same assumption: STOP, rewrite `.antigravity/state.md` (`<= 35` lines), commit WIP on `feat/m4-desktop-integration`, and hand off to a fresh chat.
 
 ## Exit Gate
-1. UI build, Rust tests/clippy, `lineproofd` release binary, and `pnpm tauri build --no-bundle` all pass fresh after final edit.
+1. Overlooked-Bug Sweep completed; UI build, Rust tests/clippy, `lineproofd` release binary, and `pnpm tauri build --no-bundle` all pass fresh after final edit.
 2. Run `sardine-review` security/deslop preflight.
-3. Check off `M4` in `docs/PLAN.md` and update `.antigravity/state.md` (`<= 35` lines) pointing to `M5`.
+3. Update ONLY `M4` to `"status": "done"` in `docs/roadmap/state.json`, check off `M4` in `docs/PLAN.md`, rewrite `.antigravity/state.md` (`<= 35` lines), and run `validate-roadmap.py`.
 4. Push `feat/m4-desktop-integration` and open a Draft PR (`gh pr create --draft`) with `## Summary` and exact `## Verification` output.
+5. STOP strictly after M4 and return a `<= 15`-line summary (what passed, Draft PR URL, next milestone `M5`).

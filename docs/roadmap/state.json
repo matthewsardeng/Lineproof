@@ -1,0 +1,149 @@
+{
+  "project": "Lineproof",
+  "schema_version": 1,
+  "repo": "https://github.com/matthewsardeng/Lineproof",
+  "default_branch": "main",
+  "milestones": [
+    {
+      "id": "M1",
+      "title": "Toolchain, Workspace, Fault-Blame Brain & Hash-Chained SQLite Store",
+      "phase": "A",
+      "track": "foundation",
+      "status": "pending",
+      "depends_on": [],
+      "branch": "feat/m1-core-brain",
+      "model_tier": "planner-executor",
+      "recommended_model_hint": "Orchestrator (Neon High planner + Helium High executor)",
+      "files_owned": [
+        "Cargo.toml",
+        "crates/lineproof-core/Cargo.toml",
+        "crates/lineproof-core/src/lib.rs",
+        "crates/lineproof-core/src/model.rs",
+        "crates/lineproof-core/src/blame.rs",
+        "crates/lineproof-core/src/store.rs",
+        "crates/lineproofd/Cargo.toml",
+        "crates/lineproofd/src/main.rs"
+      ],
+      "card": "docs/milestones/M1-toolchain-and-core-brain.md",
+      "verify_cmd": "cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings",
+      "commit": null,
+      "completed_at": null,
+      "verification_note": null
+    },
+    {
+      "id": "M2",
+      "title": "Cross-Platform Unprivileged Prober & Frozen API Contracts",
+      "phase": "A",
+      "track": "foundation",
+      "status": "pending",
+      "depends_on": ["M1"],
+      "branch": "feat/m2-prober-and-contracts",
+      "model_tier": "planner-executor",
+      "recommended_model_hint": "Orchestrator (Neon High planner + Helium High executor)",
+      "files_owned": [
+        "crates/lineproof-core/src/platform/**",
+        "crates/lineproof-core/src/probe.rs",
+        "crates/lineproof-core/src/contracts.rs",
+        "crates/lineproof-core/src/lib.rs",
+        "crates/lineproof-core/Cargo.toml",
+        "docs/contracts/api-v1.json",
+        "ui/src/types/api.ts"
+      ],
+      "card": "docs/milestones/M2-unprivileged-prober-and-contracts.md",
+      "verify_cmd": "cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings",
+      "commit": null,
+      "completed_at": null,
+      "verification_note": null
+    },
+    {
+      "id": "M3A",
+      "title": "Consumer Accountability Suite, Axum API & Headless lineproofd",
+      "phase": "B",
+      "track": "core",
+      "status": "pending",
+      "depends_on": ["M2"],
+      "branch": "feat/m3a-accountability-daemon",
+      "model_tier": "planner-executor",
+      "recommended_model_hint": "Orchestrator (Neon High planner + Helium High executor)",
+      "files_owned": [
+        "crates/lineproof-core/src/report/**",
+        "crates/lineproof-core/src/api.rs",
+        "crates/lineproof-core/src/auth.rs",
+        "crates/lineproof-core/src/lib.rs",
+        "crates/lineproof-core/Cargo.toml",
+        "crates/lineproofd/**",
+        "deploy/**"
+      ],
+      "card": "docs/milestones/M3A-accountability-and-daemon.md",
+      "verify_cmd": "cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo build --release -p lineproofd",
+      "commit": null,
+      "completed_at": null,
+      "verification_note": null
+    },
+    {
+      "id": "M3B",
+      "title": "sardine-design Tactile Paper React UI (Calm + Forensic + Sheets)",
+      "phase": "B",
+      "track": "ui",
+      "status": "pending",
+      "depends_on": ["M2"],
+      "branch": "feat/m3b-tactile-paper-ui",
+      "model_tier": "visual-fast",
+      "recommended_model_hint": "Helium (High)",
+      "files_owned": [
+        "package.json",
+        "ui/**"
+      ],
+      "card": "docs/milestones/M3B-tactile-paper-ui.md",
+      "verify_cmd": "(cd ui && pnpm typecheck && pnpm test && pnpm build)",
+      "commit": null,
+      "completed_at": null,
+      "verification_note": null
+    },
+    {
+      "id": "M4",
+      "title": "Integration, Embedded UI & Tauri v2 Desktop App + System Tray",
+      "phase": "C",
+      "track": "integration",
+      "status": "pending",
+      "depends_on": ["M3A", "M3B"],
+      "branch": "feat/m4-desktop-integration",
+      "model_tier": "planner-executor",
+      "recommended_model_hint": "Orchestrator (Neon High planner + Helium Medium/High executor)",
+      "files_owned": [
+        "Cargo.toml",
+        "package.json",
+        "src-tauri/**",
+        "crates/lineproofd/**",
+        "ui/src/lib/**"
+      ],
+      "card": "docs/milestones/M4-integration-and-tauri-desktop.md",
+      "verify_cmd": "(cd ui && pnpm typecheck && pnpm test && pnpm build) && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo build --release -p lineproofd && pnpm tauri build --no-bundle",
+      "commit": null,
+      "completed_at": null,
+      "verification_note": null
+    },
+    {
+      "id": "M5",
+      "title": "3-OS CI Matrix, sardine-verify Real-Artifact Proof & Release Polish",
+      "phase": "C",
+      "track": "release",
+      "status": "pending",
+      "depends_on": ["M4"],
+      "branch": "feat/m5-verify-ci-release",
+      "model_tier": "planner-executor",
+      "recommended_model_hint": "Orchestrator (Neon High planner + Helium Medium executor)",
+      "files_owned": [
+        ".github/workflows/**",
+        "README.md",
+        "scripts/verify-lineproof.sh",
+        "docs/PLAN.md"
+      ],
+      "card": "docs/milestones/M5-verify-ci-and-release.md",
+      "verify_cmd": "./scripts/verify-lineproof.sh",
+      "commit": null,
+      "completed_at": null,
+      "verification_note": null
+    }
+  ]
+}

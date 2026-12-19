@@ -35,6 +35,8 @@ pnpm tauri build --no-bundle
 ```
 
 ## Milestone Workflow
-- Start every milestone in a fresh conversation with `@docs/milestones/M<k>-<slug>.md execute this milestone`.
+- Run the exact zero-edit prompt in `docs/roadmap/LOOP_PROMPT.md` on loop across fresh sessions (auto-selects the next eligible milestone from `docs/roadmap/state.json`).
+- Prepend `$HOME/.cargo/bin:$HOME/.local/share/mise/shims` to `PATH` in shell commands.
 - Always work on a dedicated feature branch (`feat/m<k>-<slug>`); never push directly to `main`.
-- Respect the Context-Weight Circuit Breaker (~25-30 turns or Strike-2 -> update `.antigravity/state.md` and hand off to a fresh chat).
+- Perform an explicit Overlooked-Bug & Edge-Case Sweep before the Proof Gate, validate `docs/roadmap/state.json` via `validate-roadmap.py`, open a Draft PR (`gh pr create --draft`), and stop after strictly ONE milestone with a `<= 15`-line summary.
+- Respect the Context-Weight Circuit Breaker (~25-30 turns or Strike-2 -> keep `"in_progress"`, update `.antigravity/state.md`, commit WIP locally, and hand off to a fresh chat).

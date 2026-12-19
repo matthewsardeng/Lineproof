@@ -2,10 +2,11 @@
 
 ## Kickoff Header
 - **Locked Project Root:** `/home/matt/Documents/Work/Lineproof`
-- **Recommended Model:** `Orchestrator (Neon)`
+- **Model Tier:** `planner-executor` *(hint: `Orchestrator (Neon High planner + Helium High executor)`)*
 - **Branch:** `feat/m3a-accountability-daemon` (from updated `main` after M2 merge)
-- **Parallel Safety:** `Parallel-Safe with M3B (if running simultaneously with M3B, run M3B in git worktree ../Lineproof-wt-m3b)`
+- **Parallel Safety:** `Parallel-Safe with M3B (track=core; run M3B in git worktree ../Lineproof-wt-m3b)`
 - **Active Skills:** `sardine-mode`, `sardine-design` (for A4 HTML/PDF Dossier contract), `sardine-review`, `sardine-github`
+- **Shell PATH Preflight:** `export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"`
 
 ## Read First
 - `.antigravity/state.md`
@@ -48,6 +49,9 @@ Build the complete Consumer Accountability Suite (`dossier_html`, `script_gen`, 
 3. Implement `lineproofd` CLI subcommands (`run`, `status`, `mark`, `dossier`, `verify`, `token rotate`) and service files in `deploy/`.
 4. Run release build of `lineproofd` and test `run`, `status`, `mark`, `dossier --redact`, and `verify` against a temporary SQLite DB.
 
+## Overlooked-Bug & Edge-Case Sweep (Mandatory Before Proof Gate)
+- Audit for HTML/SVG XSS injection in user notes/ISP names inside `dossier_html.rs`, timing leaks in Bearer token auth, unredacted IPv6/MAC/hostname leaks in Privacy Mode, SSE subscriber memory leaks on disconnect, and graceful shutdown (`SIGINT`/`SIGTERM`).
+
 ## Verification Commands (Must Run Fresh After Final Edit)
 ```bash
 (cd /home/matt/Documents/Work/Lineproof && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cargo build --release -p lineproofd)
@@ -57,7 +61,8 @@ Build the complete Consumer Accountability Suite (`dossier_html`, `script_gen`, 
 - If this session exceeds ~25-30 turns or hits Strike-2 on the same assumption: STOP, rewrite `.antigravity/state.md` (`<= 35` lines), commit WIP on `feat/m3a-accountability-daemon`, and hand off to a fresh chat.
 
 ## Exit Gate
-1. `cargo test --workspace`, `cargo clippy`, `cargo build --release -p lineproofd`, and live CLI `dossier` + `verify` smoke test pass fresh after final edit.
+1. Overlooked-Bug Sweep completed; `cargo test --workspace`, `cargo clippy`, `cargo build --release -p lineproofd`, and live CLI `dossier` + `verify` smoke test pass fresh after final edit.
 2. Run `sardine-review` security/deslop preflight (check constant-time auth, zero secret leaks, formal comments only).
-3. Check off `M3A` in `docs/PLAN.md` and update `.antigravity/state.md` (`<= 35` lines).
+3. Update ONLY `M3A` to `"status": "done"` in `docs/roadmap/state.json`, check off `M3A` in `docs/PLAN.md`, rewrite `.antigravity/state.md` (`<= 35` lines), and run `validate-roadmap.py`.
 4. Push `feat/m3a-accountability-daemon` and open a Draft PR (`gh pr create --draft`) with `## Summary` and exact `## Verification` output.
+5. STOP strictly after M3A and return a `<= 15`-line summary (what passed, Draft PR URL, next milestone).

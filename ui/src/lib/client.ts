@@ -573,7 +573,7 @@ export function createFixtureClient(): LineproofClient {
     },
     node: {
       mode: "daemon",
-      version: "0.1.0",
+      version: "1.0.0",
       uptime_s: 86400,
       interface_name: "wlp62s0",
       link_type: "wifi",

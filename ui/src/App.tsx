@@ -365,7 +365,7 @@ export default function App() {
                 Lineproof
               </span>
               <span className="text-[11px] font-mono text-[#9ca3af] tabular-nums">
-                v{snapshot?.node.version ?? "0.1.0"}
+                v{snapshot?.node.version ?? "1.0.0"}
               </span>
             </div>
           </div>

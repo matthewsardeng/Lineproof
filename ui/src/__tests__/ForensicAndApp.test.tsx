@@ -5,6 +5,7 @@ import App from "../App";
 import { Seismograph } from "../components/Seismograph";
 import {
   NODE_CONFIG_STORAGE_KEY,
+  appendSnapshotToTimeline,
   createHttpClient,
 } from "../lib/client";
 import type { SnapshotResponse, TimelineResponse } from "../types/api";
@@ -131,10 +132,150 @@ describe("Seismograph", () => {
     expect(screen.getByText(/ISP Line Issue/i)).toBeInTheDocument();
     expect(screen.getByText(/Incident #7/i)).toBeInTheDocument();
   });
+
+  it("supports keyboard arrow inspection readout and handles large point arrays safely", () => {
+    const manyPoints = Array.from({ length: 720 }, (_, i) => ({
+      ts_ms: 1766144400000 + i * 5000,
+      fault_domain: "healthy" as const,
+      gateway_ms: 1.4,
+      isp_hop_ms: 9.0,
+      anycast_ms: i === 719 ? 42.5 : 19.0,
+      anycast_jitter_ms: 1.5,
+      anycast_loss_pct: 0,
+      sys_dns_ms: 21.0,
+      direct_dns_ms: 17.0,
+    }));
+    const { container } = render(
+      <Seismograph
+        timeline={{
+          ...POPULATED_TIMELINE,
+          points: manyPoints,
+          percentiles: { ...POPULATED_TIMELINE.percentiles, sample_count: 720 },
+        }}
+        windowRange="1h"
+        onWindowChange={vi.fn()}
+      />,
+    );
+
+    const stage = screen.getByRole("group", { name: /interactive latency timeline/i });
+    const readout = container.querySelector('[data-readout="true"]');
+    expect(readout).not.toBeNull();
+    fireEvent.keyDown(stage, { key: "ArrowRight" });
+    expect(within(readout as HTMLElement).getByText(/Inspecting .*42\.5 ms/)).toBeInTheDocument();
+
+    fireEvent.keyDown(stage, { key: "ArrowLeft" });
+    expect(within(readout as HTMLElement).getByText(/Inspecting .*19\.0 ms/)).toBeInTheDocument();
+
+    fireEvent.keyDown(stage, { key: "Escape" });
+    expect(within(readout as HTMLElement).getByText(/Latest .*42\.5 ms/)).toBeInTheDocument();
+  });
+  it("frames short live sessions across the full chart width without NaN", () => {
+    const startMs = 1766148000000;
+    const shortSession: TimelineResponse = {
+      ...EMPTY_TIMELINE,
+      window: "24h",
+      start_ts_ms: startMs - 86_400_000,
+      end_ts_ms: startMs,
+      points: [
+        {
+          ts_ms: startMs - 10_000,
+          fault_domain: "healthy",
+          gateway_ms: 1.4,
+          isp_hop_ms: 4.5,
+          anycast_ms: 21.0,
+          anycast_jitter_ms: 1.2,
+          anycast_loss_pct: 0,
+          sys_dns_ms: 2.0,
+          direct_dns_ms: 8.5,
+        },
+        {
+          ts_ms: startMs - 5_000,
+          fault_domain: "healthy",
+          gateway_ms: 1.5,
+          isp_hop_ms: 5.0,
+          anycast_ms: 25.0,
+          anycast_jitter_ms: 1.8,
+          anycast_loss_pct: 0,
+          sys_dns_ms: 2.2,
+          direct_dns_ms: 8.1,
+        },
+        {
+          ts_ms: startMs,
+          fault_domain: "healthy",
+          gateway_ms: 1.2,
+          isp_hop_ms: 4.2,
+          anycast_ms: 19.5,
+          anycast_jitter_ms: 1.5,
+          anycast_loss_pct: 0,
+          sys_dns_ms: 1.9,
+          direct_dns_ms: 7.8,
+        },
+      ],
+      percentiles: { ...EMPTY_TIMELINE.percentiles, sample_count: 3 },
+    };
+
+    const { container } = render(
+      <Seismograph timeline={shortSession} windowRange="24h" onWindowChange={vi.fn()} />,
+    );
+    const svg = container.querySelector("svg[data-seismograph='true']");
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute("data-framed")).toBe("session");
+    expect(svg?.innerHTML).not.toContain("NaN");
+    const paths = Array.from(svg?.querySelectorAll("path") ?? []);
+    expect(paths.length).toBeGreaterThanOrEqual(4);
+    expect(paths.some((p) => (p.getAttribute("d") ?? "").includes("C"))).toBe(true);
+  });
+
+  it("toggles series visibility via plain-English legend buttons without turning off all series", async () => {
+    const user = userEvent.setup();
+    render(
+      <Seismograph timeline={POPULATED_TIMELINE} windowRange="24h" onWindowChange={vi.fn()} />,
+    );
+
+    const internetBtn = screen.getByRole("button", { name: /^internet$/i });
+    const ispBtn = screen.getByRole("button", { name: /^isp$/i });
+    const routerBtn = screen.getByRole("button", { name: /^router$/i });
+
+    expect(internetBtn).toHaveAttribute("aria-pressed", "true");
+    expect(ispBtn).toHaveAttribute("aria-pressed", "true");
+    expect(routerBtn).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(ispBtn);
+    await user.click(routerBtn);
+    expect(ispBtn).toHaveAttribute("aria-pressed", "false");
+    expect(routerBtn).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(internetBtn);
+    expect(internetBtn).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("shows plain-English takeaway, quality zones, and switches between Simple and Compare modes", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <Seismograph timeline={POPULATED_TIMELINE} windowRange="24h" onWindowChange={vi.fn()} />,
+    );
+
+    expect(container.querySelector('[data-takeaway="true"]')?.textContent).toMatch(/1 dropout recorded/i);
+    expect(container.querySelector('rect[data-zone="fast"]')).not.toBeNull();
+    expect(container.querySelector('g[data-live-callout="true"]')).not.toBeNull();
+
+    const simpleBtn = screen.getByRole("button", { name: /^simple$/i });
+    const compareBtn = screen.getByRole("button", { name: /^compare$/i });
+    expect(compareBtn).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(simpleBtn);
+    expect(simpleBtn).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelector("svg[data-seismograph='true']")?.getAttribute("data-mode")).toBe("simple");
+    expect(screen.queryByRole("button", { name: /^router$/i })).not.toBeInTheDocument();
+
+    await user.click(compareBtn);
+    expect(compareBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^router$/i })).toBeInTheDocument();
+  });
 });
 
-describe("App shell, ForensicPanel, and theme persistence", () => {
-  it("switches between Calm and Forensic views, toggles theme, and persists remote node config", async () => {
+describe("App shell, Logs & Proof, Guide, and light-mode lock", () => {
+  it("locks light mode, opens Guide, switches between Overview, Logs & Proof, and Devices, and persists remote node config", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem(
       NODE_CONFIG_STORAGE_KEY,
@@ -154,14 +295,17 @@ describe("App shell, ForensicPanel, and theme persistence", () => {
       ).toBeInTheDocument();
     });
 
-    const themeBtn = screen.getByRole("button", { name: /switch to (dark|light) theme/i });
-    const initialTheme = document.documentElement.dataset.theme ?? "light";
-    await user.click(themeBtn);
-    const nextTheme = initialTheme === "dark" ? "light" : "dark";
-    expect(document.documentElement.dataset.theme).toBe(nextTheme);
-    expect(window.localStorage.getItem("lineproof.theme")).toBe(nextTheme);
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(
+      screen.queryByRole("button", { name: /switch to (dark|light) theme/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /key connection metrics/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /^forensic$/i }));
+    await user.click(screen.getByRole("button", { name: /^guide$/i }));
+    expect(screen.getByText(/how lineproof works/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /got it/i }));
+
+    await user.click(screen.getByRole("button", { name: /^logs & proof$/i }));
 
     const forensicRegion = screen.getByRole("region", { name: /forensic diagnostics/i });
     expect(within(forensicRegion).getByText("20.5 ms")).toBeInTheDocument();
@@ -170,17 +314,24 @@ describe("App shell, ForensicPanel, and theme persistence", () => {
     expect(within(forensicRegion).getByText(/chain verified/i)).toBeInTheDocument();
     expect(within(forensicRegion).getByText(/24\.5 ms/)).toBeInTheDocument();
     expect(within(forensicRegion).getByText(/17\.8 ms/)).toBeInTheDocument();
+    expect(within(forensicRegion).getByText(/\+6\.7 ms/)).toBeInTheDocument();
+    expect(within(forensicRegion).getByText("1.1.1.1:443")).toBeInTheDocument();
+    expect(within(forensicRegion).getByText("8.8.8.8:443")).toBeInTheDocument();
+    expect(within(forensicRegion).getByText("9.9.9.9:443")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /skip to main content/i })).toBeInTheDocument();
 
-    await user.click(within(forensicRegion).getByRole("button", { name: /remote node/i }));
-    const urlInput = within(forensicRegion).getByLabelText(/node url/i);
-    const tokenInput = within(forensicRegion).getByLabelText(/bearer token/i);
-    const labelInput = within(forensicRegion).getByLabelText(/node label/i);
+    await user.click(screen.getByRole("button", { name: /^devices$/i }));
+    const nodesRegion = screen.getByRole("region", { name: /node connection settings/i });
+    await user.click(within(nodesRegion).getByRole("button", { name: /remote node/i }));
+    const urlInput = within(nodesRegion).getByLabelText(/node url/i);
+    const tokenInput = within(nodesRegion).getByLabelText(/bearer token/i);
+    const labelInput = within(nodesRegion).getByLabelText(/node label/i);
 
     fireEvent.change(labelInput, { target: { value: "ThinkPad Server" } });
     fireEvent.change(urlInput, { target: { value: "ftp://invalid.local" } });
-    await user.click(within(forensicRegion).getByRole("button", { name: /save and connect/i }));
+    await user.click(within(nodesRegion).getByRole("button", { name: /save and connect/i }));
     expect(
-      within(forensicRegion).getByText(/only http:\/\/ and https:\/\/ urls/i),
+      within(nodesRegion).getByText(/only http:\/\/ and https:\/\/ urls/i),
     ).toBeInTheDocument();
 
     fireEvent.change(urlInput, { target: { value: "http://192.168.1.40:7420/" } });
@@ -190,7 +341,7 @@ describe("App shell, ForensicPanel, and theme persistence", () => {
     expect(savedBefore).toContain("fixture");
 
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
-    await user.click(within(forensicRegion).getByRole("button", { name: /save and connect/i }));
+    await user.click(within(nodesRegion).getByRole("button", { name: /save and connect/i }));
 
     await waitFor(() => {
       const saved = JSON.parse(
@@ -322,5 +473,91 @@ describe("createHttpClient auth and SSE lifecycle", () => {
 
     unsubscribe();
     vi.useRealTimers();
+  });
+});
+
+describe("appendSnapshotToTimeline", () => {
+  it("appends new points, deduplicates ts_ms, trims window, and caps at 720 points", () => {
+    const baseSnap: SnapshotResponse = {
+      ts_ms: POPULATED_TIMELINE.end_ts_ms + 5_000,
+      online: true,
+      fault_domain: "healthy",
+      router_healthy: true,
+      verdict_text: "All layers healthy.",
+      chain: [
+        { id: "device", label: "Your Device", status: "healthy", endpoint: null, rtt_ms: null, detail: "" },
+        { id: "router", label: "Router", status: "healthy", endpoint: null, rtt_ms: 1.6, detail: "" },
+        { id: "isp_line", label: "ISP Line", status: "healthy", endpoint: null, rtt_ms: 8.4, detail: "" },
+        { id: "internet", label: "Internet", status: "healthy", endpoint: null, rtt_ms: 19.2, detail: "" },
+        { id: "dns", label: "DNS", status: "healthy", endpoint: null, rtt_ms: 20.0, detail: "" },
+      ],
+      readiness: {
+        video_calls: "smooth",
+        gaming: "smooth",
+        streaming: "smooth",
+        browsing: "smooth",
+      },
+      anycast_ms: 19.2,
+      anycast_jitter_ms: 1.8,
+      anycast_loss_pct: 0,
+      anycast_results: [],
+      dns: {
+        sys_dns_ms: 20.0,
+        sys_dns_failed: false,
+        direct_dns_ms: 15.0,
+        direct_dns_failed: false,
+        delta_ms: 5.0,
+      },
+      node: {
+        mode: "daemon",
+        version: "0.1.0",
+        uptime_s: 120,
+        interface_name: "eth0",
+        link_type: "ethernet",
+        dns_servers: [],
+      },
+    };
+
+    expect(appendSnapshotToTimeline(null, baseSnap)).toBeNull();
+
+    const afterAppend = appendSnapshotToTimeline(POPULATED_TIMELINE, baseSnap);
+    expect(afterAppend).not.toBeNull();
+    expect(afterAppend?.points).toHaveLength(4);
+    expect(afterAppend?.points[3].gateway_ms).toBe(1.6);
+    expect(afterAppend?.points[3].isp_hop_ms).toBe(8.4);
+    expect(afterAppend?.points[3].anycast_ms).toBe(19.2);
+    expect(afterAppend?.percentiles.sample_count).toBe(4);
+
+    const afterDedup = appendSnapshotToTimeline(afterAppend, baseSnap);
+    expect(afterDedup?.points).toHaveLength(4);
+    expect(afterDedup?.percentiles.sample_count).toBe(4);
+
+    const endMs = 1_766_200_000_000;
+    const oneHourMs = 60 * 60 * 1000;
+    const fullTimeline: TimelineResponse = {
+      ...EMPTY_TIMELINE,
+      window: "1h",
+      start_ts_ms: endMs - oneHourMs,
+      end_ts_ms: endMs,
+      points: Array.from({ length: 720 }, (_, i) => ({
+        ts_ms: endMs - (720 - i) * 4_000,
+        fault_domain: "healthy" as const,
+        gateway_ms: 1.2,
+        isp_hop_ms: 8.0,
+        anycast_ms: 18.0,
+        anycast_jitter_ms: 1.0,
+        anycast_loss_pct: 0,
+        sys_dns_ms: 15.0,
+        direct_dns_ms: 14.0,
+      })),
+      percentiles: { ...EMPTY_TIMELINE.percentiles, sample_count: 720 },
+    };
+    const afterCap = appendSnapshotToTimeline(fullTimeline, {
+      ...baseSnap,
+      ts_ms: endMs + 10_000,
+    });
+    expect(afterCap?.points).toHaveLength(720);
+    expect(afterCap?.points[719].ts_ms).toBe(endMs + 10_000);
+    expect(afterCap?.percentiles.sample_count).toBe(721);
   });
 });

@@ -1,11 +1,17 @@
+import { useState } from "react";
 import type { ChainNode, ChainNodeId, ChainNodeStatus, FaultDomain, SnapshotResponse } from "../types/api";
-import { formatChainStatus, formatFaultDomain, formatMs } from "../lib/format";
+import {
+  formatChainStatus,
+  formatFaultDomain,
+  formatMs,
+} from "../lib/format";
 import {
   AlertTriangleIcon,
+  CaretDownIcon,
+  CaretRightIcon,
   CheckCircleIcon,
   DeviceIcon,
   DnsIcon,
-  HelpCircleIcon,
   InternetIcon,
   IspLineIcon,
   RefreshIcon,
@@ -18,67 +24,67 @@ const CHAIN_ORDER: ChainNodeId[] = ["device", "router", "isp_line", "internet", 
 function nodeIcon(id: ChainNodeId) {
   switch (id) {
     case "device":
-      return <DeviceIcon size={18} />;
+      return <DeviceIcon size={17} />;
     case "router":
-      return <RouterIcon size={18} />;
+      return <RouterIcon size={17} />;
     case "isp_line":
-      return <IspLineIcon size={18} />;
+      return <IspLineIcon size={17} />;
     case "internet":
-      return <InternetIcon size={18} />;
+      return <InternetIcon size={17} />;
     case "dns":
-      return <DnsIcon size={18} />;
+      return <DnsIcon size={17} />;
   }
 }
 
-function statusBadgeClass(status: ChainNodeStatus): string {
+function bubbleClass(status: ChainNodeStatus): string {
   switch (status) {
     case "healthy":
-      return "lp-badge lp-badge-success";
+      return "lp-step-bubble lp-step-bubble-ok";
     case "degraded":
-      return "lp-badge lp-badge-warn";
+      return "lp-step-bubble lp-step-bubble-warn";
     case "down":
-      return "lp-badge lp-badge-danger";
+      return "lp-step-bubble lp-step-bubble-down";
     case "unknown":
-      return "lp-badge";
+      return "lp-step-bubble";
   }
 }
 
-function statusIcon(status: ChainNodeStatus) {
+function statusTextClass(status: ChainNodeStatus): string {
   switch (status) {
     case "healthy":
-      return <CheckCircleIcon size={14} />;
+      return "lp-status-inline lp-status-ok";
     case "degraded":
-      return <AlertTriangleIcon size={14} />;
+      return "lp-status-inline lp-status-warn";
     case "down":
-      return <XCircleIcon size={14} />;
+      return "lp-status-inline lp-status-danger";
     case "unknown":
-      return <HelpCircleIcon size={14} />;
+      return "lp-status-inline lp-status-muted";
   }
 }
 
-function faultBadgeClass(domain: FaultDomain): string {
+function faultStatusClass(domain: FaultDomain): string {
   switch (domain) {
     case "healthy":
-      return "lp-badge lp-badge-success";
+      return "lp-status-inline lp-status-ok";
     case "dns_resolver":
     case "upstream_backbone":
-      return "lp-badge lp-badge-warn";
+      return "lp-status-inline lp-status-warn";
     case "local_link":
     case "router":
     case "isp_access":
     case "total_offline":
-      return "lp-badge lp-badge-danger";
+      return "lp-status-inline lp-status-danger";
   }
 }
 
 function faultIcon(domain: FaultDomain) {
   if (domain === "healthy") {
-    return <CheckCircleIcon size={14} />;
+    return <CheckCircleIcon size={15} />;
   }
   if (domain === "dns_resolver" || domain === "upstream_backbone") {
-    return <AlertTriangleIcon size={14} />;
+    return <AlertTriangleIcon size={15} />;
   }
-  return <XCircleIcon size={14} />;
+  return <XCircleIcon size={15} />;
 }
 
 function orderChainNodes(nodes: ChainNode[]): ChainNode[] {
@@ -106,144 +112,237 @@ function orderChainNodes(nodes: ChainNode[]): ChainNode[] {
       status: "unknown",
       endpoint: null,
       rtt_ms: null,
-      detail: "awaiting probe",
+      detail: "waiting for check",
     };
   });
 }
 
+function friendlyEndpoint(node: ChainNode): string | null {
+  if (!node.endpoint) {
+    return null;
+  }
+  if (node.endpoint.toLowerCase() === "anycast quorum") {
+    return "Global servers";
+  }
+  return node.endpoint;
+}
+
+function explainLayer(node: ChainNode, routerHealthy: boolean): { role: string; advice: string } {
+  switch (node.id) {
+    case "device":
+      return {
+        role: "Step 1: Your computer's Wi-Fi card or Ethernet port.",
+        advice:
+          node.status === "healthy"
+            ? "Your device's network adapter is connected and sending data normally."
+            : "Check your Wi-Fi toggle, Ethernet cable, or airplane mode.",
+      };
+    case "router":
+      return {
+        role: "Step 2: Your home Wi-Fi router or gateway box.",
+        advice:
+          node.status === "healthy"
+            ? "Your home router answers fast with zero drops. You do not need to reboot it."
+            : "The slowdown starts inside your home. Move closer to Wi-Fi, try Ethernet, or restart your router.",
+      };
+    case "isp_line":
+      return {
+        role: "Step 3: The first ISP equipment outside your home modem.",
+        advice:
+          node.status === "healthy"
+            ? "Your ISP's entry line is passing traffic cleanly."
+            : routerHealthy
+              ? "Your home router is healthy while your ISP line is failing. Click Export ISP report to save proof."
+              : "Both your router and ISP line show trouble. Check your home router first.",
+      };
+    case "internet":
+      return {
+        role: "Step 4: Independent global servers (1.1.1.1, 8.8.8.8, 9.9.9.9) tested together.",
+        advice:
+          node.status === "healthy"
+            ? "Major internet routes are responding quickly."
+            : "Your ISP's wider network is delaying or dropping traffic.",
+      };
+    case "dns":
+      return {
+        role: "Step 5: Website lookup (DNS), which turns names like google.com into addresses.",
+        advice:
+          node.status === "healthy"
+            ? "Website name lookups are fast."
+            : "Your ISP's DNS is slow, making pages hang before loading. Switching DNS to 1.1.1.1 or 9.9.9.9 helps.",
+      };
+  }
+}
+
 export interface FaultChainProps {
   snapshot: SnapshotResponse | null;
+  showVerdict?: boolean;
   offlineError?: string | null;
   onRetry?: () => void;
   onUseFixture?: () => void;
 }
 
-/** Displays the plain-English fault verdict banner and 5-layer attribution strip. */
+/** Crisp white 5-step connection path with bubbly circular icons and clickable plain-English guidance. */
 export function FaultChain({
   snapshot,
+  showVerdict = true,
   offlineError,
   onRetry,
   onUseFixture,
 }: FaultChainProps) {
+  const [expandedId, setExpandedId] = useState<ChainNodeId | null>(null);
+
   if (!snapshot) {
     return (
-      <section className="lp-surface p-5" aria-label="Connection status">
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="lp-badge lp-badge-danger">
-              <XCircleIcon size={14} />
-              <span>{offlineError ? "Node unreachable" : "Waiting for data"}</span>
-            </span>
-          </div>
+      <section className="lp-card p-5 flex flex-col justify-between gap-4" aria-label="Connection status">
+        <div className="flex flex-col gap-2">
+          <span className="lp-status-inline lp-status-danger">
+            <XCircleIcon size={15} />
+            <span>{offlineError ? "Monitor unreachable" : "Starting up"}</span>
+          </span>
           <h1 className="text-xl font-semibold leading-snug text-ink m-0">
-            {offlineError ?? "Connecting to Lineproof probe daemon."}
+            {offlineError ?? "Connecting to Lineproof monitor."}
           </h1>
-          <p className="text-sm text-ink-muted m-0">
+          <p className="text-sm text-ink-2 m-0 leading-relaxed">
             {offlineError
-              ? "Start lineproofd on this machine, switch to a remote node in Forensic view, or preview realistic sample data."
-              : "The first unprivileged probe tick will appear here automatically."}
+              ? "Start lineproofd on this computer, connect to another machine in Devices, or explore Sample Data."
+              : "Your first live connection check will appear in a second."}
           </p>
-          {(onRetry || onUseFixture) && (
-            <div className="flex flex-wrap gap-3">
-              {onRetry && (
-                <button
-                  type="button"
-                  className="lp-btn lp-btn-ink pressable"
-                  onClick={onRetry}
-                >
-                  <RefreshIcon size={16} />
-                  <span>Retry</span>
-                </button>
-              )}
-              {onUseFixture && (
-                <button
-                  type="button"
-                  className="lp-btn pressable"
-                  onClick={onUseFixture}
-                >
-                  <span>Preview Sample Data</span>
-                </button>
-              )}
-            </div>
-          )}
         </div>
+        {(onRetry || onUseFixture) && (
+          <div className="flex flex-wrap gap-2.5">
+            {onRetry && (
+              <button type="button" className="lp-btn lp-btn-primary pressable" onClick={onRetry}>
+                <RefreshIcon size={15} />
+                <span>Retry</span>
+              </button>
+            )}
+            {onUseFixture && (
+              <button type="button" className="lp-btn pressable" onClick={onUseFixture}>
+                <span>Preview Sample Data</span>
+              </button>
+            )}
+          </div>
+        )}
       </section>
     );
   }
 
   const orderedNodes = orderChainNodes(snapshot.chain);
+  const firstFaultId = orderedNodes.find((n) => n.status === "down" || n.status === "degraded")?.id ?? null;
 
   return (
-    <section className="lp-surface p-5" aria-label="Fault verdict and connection path">
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={faultBadgeClass(snapshot.fault_domain)}>
+    <section
+      className="lp-card p-4 sm:p-5 flex flex-col gap-2.5"
+      aria-label="Fault verdict and connection path"
+    >
+      {showVerdict ? (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className={faultStatusClass(snapshot.fault_domain)}>
               {faultIcon(snapshot.fault_domain)}
               <span>{formatFaultDomain(snapshot.fault_domain)}</span>
             </span>
-            <span
-              className={
-                snapshot.router_healthy
-                  ? "lp-badge lp-badge-success"
-                  : "lp-badge lp-badge-danger"
-              }
-            >
-              {snapshot.router_healthy ? (
-                <CheckCircleIcon size={14} />
-              ) : (
-                <XCircleIcon size={14} />
-              )}
-              <span>{snapshot.router_healthy ? "Router healthy" : "Router issue"}</span>
-            </span>
+            {snapshot.fault_domain !== "healthy" && (
+              <span
+                className={
+                  snapshot.router_healthy
+                    ? "lp-status-inline lp-status-ok"
+                    : "lp-status-inline lp-status-danger"
+                }
+              >
+                {snapshot.router_healthy ? (
+                  <CheckCircleIcon size={14} />
+                ) : (
+                  <XCircleIcon size={14} />
+                )}
+                <span>{snapshot.router_healthy ? "Router healthy" : "Router issue"}</span>
+              </span>
+            )}
           </div>
-          <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted tabular-nums">
-            <span>Anycast {formatMs(snapshot.anycast_ms)}</span>
-            <span>Jitter {formatMs(snapshot.anycast_jitter_ms)}</span>
-            <span>Loss {snapshot.anycast_loss_pct.toFixed(1)}%</span>
-          </div>
+          <h1 className="text-[20px] font-semibold leading-tight tracking-tight text-ink m-0">
+            {snapshot.verdict_text}
+          </h1>
         </div>
+      ) : (
+        <div className="flex items-baseline justify-between gap-2 min-h-[24px]">
+          <h2 className="text-[15px] font-semibold text-ink m-0">5-step connection path</h2>
+          <span className="text-xs text-ink-3">Click any step for help</span>
+        </div>
+      )}
 
-        <h1 className="text-2xl font-semibold leading-tight text-ink m-0">
-          {snapshot.verdict_text}
-        </h1>
+      <ol className="lp-path-list" aria-label="Connection path">
+        {orderedNodes.map((node, index) => {
+          const isExpanded = expandedId === node.id;
+          const explanation = explainLayer(node, snapshot.router_healthy);
+          const endpointText = friendlyEndpoint(node);
+          const isCulprit = firstFaultId === node.id;
+          const rowClass =
+            node.status === "down"
+              ? "lp-path-row lp-path-row-down"
+              : node.status === "degraded"
+                ? "lp-path-row lp-path-row-degraded"
+                : "lp-path-row";
+          return (
+            <li key={node.id} data-node-id={node.id} className={rowClass}>
+              {index < orderedNodes.length - 1 && (
+                <span className="lp-step-connector" aria-hidden="true" />
+              )}
+              <button
+                type="button"
+                className="lp-path-trigger"
+                aria-expanded={isExpanded}
+                onClick={() => setExpandedId((prev) => (prev === node.id ? null : node.id))}
+              >
+                <span className={bubbleClass(node.status)} aria-hidden="true">
+                  {nodeIcon(node.id)}
+                </span>
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-sm font-semibold text-ink truncate">{node.label}</span>
+                    {isCulprit && (
+                      <span className="text-[11px] font-semibold text-danger shrink-0">
+                        Starts here
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-x-2 text-xs text-ink-2 min-w-0">
+                    {endpointText && (
+                      <span className="font-mono text-ink-3 shrink-0" data-selectable="true">
+                        {endpointText}
+                      </span>
+                    )}
+                    <span className="truncate">{node.detail}</span>
+                  </div>
+                </div>
+                <div className="flex flex-col items-end gap-0.5 shrink-0">
+                  <span className={statusTextClass(node.status)}>
+                    {formatChainStatus(node.status)}
+                  </span>
+                  {node.rtt_ms !== null && (
+                    <span
+                      className="text-xs font-mono font-semibold text-ink tabular-nums"
+                      data-selectable="true"
+                    >
+                      {formatMs(node.rtt_ms)}
+                    </span>
+                  )}
+                </div>
+                <span className="text-ink-3 flex items-center justify-center" aria-hidden="true">
+                  {isExpanded ? <CaretDownIcon size={13} /> : <CaretRightIcon size={13} />}
+                </span>
+              </button>
 
-        <ol className="lp-chain-grid m-0 p-0 list-none" aria-label="Connection path">
-          {orderedNodes.map((node) => (
-            <li
-              key={node.id}
-              data-node-id={node.id}
-              className="flex flex-col gap-2 py-3 px-3 rounded-[var(--radius-inner)] bg-panel-sunken"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-2 text-sm font-semibold text-ink min-w-0">
-                  <span className="text-ink-muted shrink-0">{nodeIcon(node.id)}</span>
-                  <span className="truncate">{node.label}</span>
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className={statusBadgeClass(node.status)}>
-                  {statusIcon(node.status)}
-                  <span>{formatChainStatus(node.status)}</span>
-                </span>
-                {node.rtt_ms !== null && (
-                  <span className="text-xs font-medium text-ink tabular-nums">
-                    {formatMs(node.rtt_ms)}
-                  </span>
-                )}
-              </div>
-              <div className="flex flex-col gap-0.5 min-w-0">
-                {node.endpoint && (
-                  <span className="text-xs font-mono text-ink-muted truncate">
-                    {node.endpoint}
-                  </span>
-                )}
-                <span className="text-xs text-ink-muted">{node.detail}</span>
-              </div>
+              {isExpanded && (
+                <div className="lp-path-explain">
+                  <span>{explanation.role}</span>
+                  <span className="text-ink font-medium">{explanation.advice}</span>
+                </div>
+              )}
             </li>
-          ))}
-        </ol>
-      </div>
+          );
+        })}
+      </ol>
     </section>
   );
 }

@@ -1,16 +1,10 @@
 import type { FaultDomain, ReadinessGrade, SnapshotResponse } from "../types/api";
 import { formatReadinessGrade } from "../lib/format";
-import {
-  AlertTriangleIcon,
-  CheckCircleIcon,
-  GamepadIcon,
-  GlobeIcon,
-  PlayIcon,
-  VideoIcon,
-  XCircleIcon,
-} from "./Icons";
+import { GamepadIcon, GlobeIcon, PlayIcon, VideoIcon } from "./Icons";
 
 type ActivityKey = "video_calls" | "gaming" | "streaming" | "browsing";
+
+const TOTAL_TICKS = 16;
 
 const ACTIVITIES: { key: ActivityKey; label: string }[] = [
   { key: "video_calls", label: "Video Calls" },
@@ -22,127 +16,139 @@ const ACTIVITIES: { key: ActivityKey; label: string }[] = [
 function activityIcon(key: ActivityKey) {
   switch (key) {
     case "video_calls":
-      return <VideoIcon size={18} />;
+      return <VideoIcon size={17} />;
     case "gaming":
-      return <GamepadIcon size={18} />;
+      return <GamepadIcon size={17} />;
     case "streaming":
-      return <PlayIcon size={18} />;
+      return <PlayIcon size={17} />;
     case "browsing":
-      return <GlobeIcon size={18} />;
+      return <GlobeIcon size={17} />;
   }
 }
 
-function gradeBadgeClass(grade: ReadinessGrade): string {
+function gradeMeta(grade: ReadinessGrade): {
+  textClass: string;
+  bubbleClass: string;
+  tickClass: string;
+  filledTicks: number;
+  score: number;
+} {
   switch (grade) {
     case "smooth":
-      return "lp-badge lp-badge-success";
+      return {
+        textClass: "lp-status-ok",
+        bubbleClass: "lp-icon-bubble",
+        tickClass: "lp-tick lp-tick-emerald",
+        filledTicks: TOTAL_TICKS,
+        score: 100,
+      };
     case "risky":
-      return "lp-badge lp-badge-warn";
+      return {
+        textClass: "lp-status-warn",
+        bubbleClass: "lp-icon-bubble lp-icon-bubble-warn",
+        tickClass: "lp-tick lp-tick-warn",
+        filledTicks: 9,
+        score: 55,
+      };
     case "disrupted":
-      return "lp-badge lp-badge-danger";
+      return {
+        textClass: "lp-status-danger",
+        bubbleClass: "lp-icon-bubble lp-icon-bubble-danger",
+        tickClass: "lp-tick lp-tick-danger",
+        filledTicks: 3,
+        score: 18,
+      };
   }
 }
 
-function gradeIcon(grade: ReadinessGrade) {
-  switch (grade) {
-    case "smooth":
-      return <CheckCircleIcon size={14} />;
-    case "risky":
-      return <AlertTriangleIcon size={14} />;
-    case "disrupted":
-      return <XCircleIcon size={14} />;
-  }
-}
-
-function reasonForActivity(
+function reasonForDegradedActivity(
   key: ActivityKey,
   grade: ReadinessGrade,
   faultDomain: FaultDomain,
   lossPct: number,
   jitterMs: number | null,
   dnsDeltaMs: number | null,
-): string {
+): string | null {
   if (grade === "smooth") {
-    if (key === "browsing") {
-      return "Lookups and pages respond steadily.";
-    }
-    if (key === "streaming") {
-      return "Buffering margin absorbs minor jitter.";
-    }
-    return "Low jitter and steady delivery.";
+    return null;
   }
-
   if (faultDomain === "total_offline" || faultDomain === "local_link") {
     return "Local link or upstream path is down.";
   }
   if (faultDomain === "router") {
-    return "Home router latency or drops detected.";
+    return "Home router lag or drops detected.";
   }
   if (faultDomain === "isp_access") {
     return grade === "disrupted"
-      ? `ISP first-hop drops (${lossPct.toFixed(1)}% loss).`
-      : "ISP first-hop instability may stall bursts.";
+      ? `ISP line drops (${lossPct.toFixed(1)}% lost).`
+      : "ISP instability may freeze calls or games.";
   }
   if (faultDomain === "dns_resolver" && key === "browsing") {
     return dnsDeltaMs !== null
-      ? `System DNS trails direct by ${dnsDeltaMs.toFixed(1)} ms.`
-      : "System DNS resolver is slow or failing.";
+      ? `Website lookup trails by ${dnsDeltaMs.toFixed(1)} ms.`
+      : "Website lookup (DNS) is failing.";
   }
   if (lossPct > 0) {
-    return `Packet loss at ${lossPct.toFixed(1)}% affects stability.`;
+    return `${lossPct.toFixed(1)}% packet loss.`;
   }
   if (jitterMs !== null && jitterMs > 15) {
-    return `Jitter at ${jitterMs.toFixed(1)} ms causes uneven timing.`;
+    return `${jitterMs.toFixed(1)} ms jitter.`;
   }
-  return grade === "disrupted"
-    ? "Connection is unreliable for real-time use."
-    : "Expect occasional pauses or stutters.";
+  return grade === "disrupted" ? "Unreliable for real-time use." : "Occasional stutters.";
 }
 
 export interface ActivityReadinessProps {
   snapshot: SnapshotResponse;
 }
 
-/** Renders 4 plain-English activity readiness tiles backed by live probe metrics. */
+/** Renders 4 everyday activity readiness tiles with bubbly circular icons and slim 16-tick meters. */
 export function ActivityReadiness({ snapshot }: ActivityReadinessProps) {
   return (
-    <section aria-label="Activity readiness">
-      <div className="flex items-center justify-between gap-2 mb-3">
-        <h2 className="text-base font-semibold text-ink m-0">Activity readiness</h2>
-        <span className="text-xs text-ink-muted">Live impact estimate</span>
-      </div>
-      <div className="lp-readiness-grid">
-        {ACTIVITIES.map(({ key, label }) => {
-          const grade = snapshot.readiness[key];
-          const reason = reasonForActivity(
-            key,
-            grade,
-            snapshot.fault_domain,
-            snapshot.anycast_loss_pct,
-            snapshot.anycast_jitter_ms,
-            snapshot.dns.delta_ms,
-          );
-          return (
-            <article
-              key={key}
-              aria-label={label}
-              className="lp-surface p-4 flex flex-col gap-2"
-            >
-              <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-                <span className="text-ink-muted shrink-0">{activityIcon(key)}</span>
+    <section aria-label="Activity readiness" className="lp-readiness-grid">
+      {ACTIVITIES.map(({ key, label }) => {
+        const grade = snapshot.readiness[key];
+        const meta = gradeMeta(grade);
+        const reason = reasonForDegradedActivity(
+          key,
+          grade,
+          snapshot.fault_domain,
+          snapshot.anycast_loss_pct,
+          snapshot.anycast_jitter_ms,
+          snapshot.dns.delta_ms,
+        );
+        return (
+          <article key={key} aria-label={label} className="lp-card lp-readiness-card">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-2.5 text-sm font-medium text-ink">
+                <span className={meta.bubbleClass}>{activityIcon(key)}</span>
                 <span>{label}</span>
-              </div>
-              <div>
-                <span className={gradeBadgeClass(grade)}>
-                  {gradeIcon(grade)}
-                  <span>{formatReadinessGrade(grade)}</span>
-                </span>
-              </div>
-              <p className="text-xs text-ink-muted leading-relaxed m-0">{reason}</p>
-            </article>
-          );
-        })}
-      </div>
+              </span>
+              <span className={`text-xs font-semibold ${meta.textClass}`}>
+                {formatReadinessGrade(grade)}
+              </span>
+            </div>
+
+            <div
+              className="lp-mini-meter"
+              role="meter"
+              aria-label={`${label} quality`}
+              aria-valuenow={meta.score}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
+              {Array.from({ length: TOTAL_TICKS }, (_, idx) => (
+                <span
+                  key={idx}
+                  className={idx < meta.filledTicks ? meta.tickClass : "lp-tick"}
+                  aria-hidden="true"
+                />
+              ))}
+            </div>
+
+            {reason && <p className="text-xs text-ink-2 leading-snug m-0">{reason}</p>}
+          </article>
+        );
+      })}
     </section>
   );
 }

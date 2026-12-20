@@ -39,7 +39,7 @@ function makeDossier(req: DossierRequest): DossierResponse {
 function Harness({
   onGenerate,
 }: {
-  onGenerate: (req: DossierRequest) => Promise<DossierResponse>;
+  onGenerate: (req: DossierRequest, signal?: AbortSignal) => Promise<DossierResponse>;
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -82,6 +82,7 @@ describe("DossierSheet", () => {
     await waitFor(() => {
       expect(onGenerate).toHaveBeenLastCalledWith(
         expect.objectContaining({ redact: false }),
+        expect.any(AbortSignal),
       );
       expect(screen.getByText(/10\.56\.0\.1/)).toBeInTheDocument();
     });
@@ -94,16 +95,20 @@ describe("DossierSheet", () => {
     await user.click(screen.getByRole("button", { name: /refresh dossier/i }));
 
     await waitFor(() => {
-      expect(onGenerate).toHaveBeenLastCalledWith({
-        window: "24h",
-        redact: false,
-        monthly_fee: 72,
-        currency: "EUR",
-        isp_name: "FiberCo",
-      });
+      expect(onGenerate).toHaveBeenLastCalledWith(
+        {
+          window: "24h",
+          redact: false,
+          monthly_fee: 72,
+          currency: "EUR",
+          isp_name: "FiberCo",
+        },
+        expect.any(AbortSignal),
+      );
       expect(screen.getByText(/EUR 0\.20/)).toBeInTheDocument();
     });
 
+    expect(screen.getByRole("button", { name: /print \/ save pdf/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /download a4 html\/pdf/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /download csv/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /download json/i })).toBeInTheDocument();
@@ -134,5 +139,75 @@ describe("DossierSheet", () => {
 
     expect(screen.getByText(/non-negative number/i)).toBeInTheDocument();
     expect(onGenerate).toHaveBeenCalledTimes(1);
+  });
+
+  it("submits proration form via Enter, aborts stale requests, and downloads .lineproof.json", async () => {
+    const user = userEvent.setup();
+    const resolvers: ((resp: DossierResponse) => void)[] = [];
+    const signals: AbortSignal[] = [];
+
+    const onGenerate = vi.fn((req: DossierRequest, signal?: AbortSignal) => {
+      if (signal) signals.push(signal);
+      return new Promise<DossierResponse>((resolve) => {
+        resolvers.push((resp) => resolve(resp ?? makeDossier(req)));
+      });
+    });
+
+    render(<Harness onGenerate={onGenerate} />);
+    await user.click(screen.getByRole("button", { name: /export proof/i }));
+    await waitFor(() => expect(onGenerate).toHaveBeenCalledTimes(1));
+
+    const ispInput = screen.getByLabelText(/isp name/i);
+    await user.type(ispInput, "FastNet{enter}");
+    await waitFor(() => expect(onGenerate).toHaveBeenCalledTimes(2));
+    expect(signals[0].aborted).toBe(true);
+
+    resolvers[1]({
+      ...makeDossier({
+        window: "24h",
+        redact: true,
+        monthly_fee: null,
+        currency: "USD",
+        isp_name: "FastNet",
+      }),
+      support_script: "LATEST FastNet script",
+    });
+    await waitFor(() => {
+      expect(screen.getByText("LATEST FastNet script")).toBeInTheDocument();
+    });
+
+    resolvers[0]({
+      ...makeDossier({
+        window: "24h",
+        redact: true,
+        monthly_fee: null,
+        currency: "USD",
+        isp_name: "StaleISP",
+      }),
+      support_script: "STALE script should not render",
+    });
+    await waitFor(() => {
+      expect(screen.getByText("LATEST FastNet script")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("STALE script should not render")).not.toBeInTheDocument();
+
+    const originalCreateObjectURL = URL.createObjectURL;
+    const originalRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:lineproof-test");
+    URL.revokeObjectURL = vi.fn();
+    let capturedDownload = "";
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        capturedDownload = this.download;
+      });
+    try {
+      await user.click(screen.getByRole("button", { name: /download json/i }));
+      expect(capturedDownload).toMatch(/\.lineproof\.json$/);
+    } finally {
+      clickSpy.mockRestore();
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    }
   });
 });

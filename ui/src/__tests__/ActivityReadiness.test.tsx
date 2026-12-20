@@ -38,18 +38,32 @@ const SNAPSHOT: SnapshotResponse = {
 };
 
 describe("ActivityReadiness", () => {
-  it("renders all 4 activity tiles with grades and plain-English reasons", () => {
-    render(<ActivityReadiness snapshot={SNAPSHOT} />);
+  it("renders all 4 activity tiles with grades, tick meters, and zero badges", () => {
+    const { container } = render(<ActivityReadiness snapshot={SNAPSHOT} />);
+
+    expect(container.querySelectorAll(".lp-badge")).toHaveLength(0);
 
     const video = screen.getByRole("article", { name: /video calls/i });
     expect(within(video).getByText("Risky")).toBeInTheDocument();
     expect(within(video).getByText(/isp/i)).toBeInTheDocument();
+    expect(within(video).getByRole("meter", { name: /video calls quality/i })).toHaveAttribute(
+      "aria-valuenow",
+      "55",
+    );
 
     const gaming = screen.getByRole("article", { name: /gaming/i });
     expect(within(gaming).getByText("Disrupted")).toBeInTheDocument();
+    expect(within(gaming).getByRole("meter", { name: /gaming quality/i })).toHaveAttribute(
+      "aria-valuenow",
+      "18",
+    );
 
     const streaming = screen.getByRole("article", { name: /streaming/i });
     expect(within(streaming).getByText("Smooth")).toBeInTheDocument();
+    expect(within(streaming).getByRole("meter", { name: /streaming quality/i })).toHaveAttribute(
+      "aria-valuenow",
+      "100",
+    );
 
     const browsing = screen.getByRole("article", { name: /browsing/i });
     expect(within(browsing).getByText("Smooth")).toBeInTheDocument();

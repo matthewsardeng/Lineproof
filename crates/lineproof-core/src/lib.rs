@@ -13,7 +13,11 @@ pub mod store;
 /// Crate version shared by daemon and desktop targets.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub use api::{router as api_router, ApiState};
+pub use api::{
+    build_status_response, build_timeline_response, downsample_timeline_points,
+    router as api_router, validate_create_moment, validate_dossier_request, ApiState,
+    MAX_CURRENCY_CHARS, MAX_ISP_NAME_CHARS, MAX_NOTE_CHARS, MAX_TIMELINE_POINTS,
+};
 pub use auth::{generate_token, load_or_create_token, rotate_token, AuthError, AuthMode};
 pub use blame::{evaluate, evaluate_with_thresholds, grade_activities, BlameThresholds};
 pub use contracts::{

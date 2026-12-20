@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Lineproof",
   "version": "0.1.0",
-  "identifier": "org.lineproof.app",
+  "identifier": "org.lineproof.desktop",
   "mainBinaryName": "lineproof",
   "build": {
     "beforeDevCommand": "pnpm --dir ui dev",
@@ -16,10 +16,10 @@
       {
         "label": "main",
         "title": "Lineproof",
-        "width": 1120,
-        "height": 780,
-        "minWidth": 760,
-        "minHeight": 560,
+        "width": 1240,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 620,
         "resizable": true,
         "center": true
       }

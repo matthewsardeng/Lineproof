@@ -5,9 +5,11 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+use crate::blame::{grade_activities, BlameThresholds};
 use crate::model::{
-    ActivityReadiness, AnycastTargetResult, FaultDomain, Incident, LedgerVerification, LinkType,
-    MomentTag, ParseEnumError, UserMoment,
+    now_utc_ms, ActivityReadiness, AnycastTargetResult, FaultDomain, Incident,
+    LedgerVerification, LinkType, MomentTag, ParseEnumError, ProbeSample, ProbeSnapshot,
+    UserMoment,
 };
 use crate::probe::ProbeTickResult;
 
@@ -329,6 +331,267 @@ impl SnapshotResponse {
             },
         }
     }
+
+    /// Builds a frozen v1 snapshot DTO from a persisted SQLite probe sample.
+    pub fn from_sample(sample: &ProbeSample, mode: NodeMode, uptime_s: u64) -> Self {
+        let raw_snap = ProbeSnapshot {
+            ts_ms: sample.ts_ms,
+            link_type: sample.link_type,
+            link_up: sample.fault_domain != FaultDomain::LocalLink,
+            gateway_ip: sample.gateway_ip.clone(),
+            gateway_ms: sample.gateway_ms,
+            gateway_lost: sample.gateway_lost,
+            isp_hop_ip: sample.isp_hop_ip.clone(),
+            isp_hop_ms: sample.isp_hop_ms,
+            isp_hop_lost: sample.isp_hop_lost,
+            anycast_results: Vec::new(),
+            anycast_ms: sample.anycast_ms,
+            anycast_jitter_ms: sample.anycast_jitter_ms,
+            anycast_loss_pct: sample.anycast_loss_pct,
+            sys_dns_ms: sample.sys_dns_ms,
+            sys_dns_failed: sample.sys_dns_ms.is_none(),
+            direct_dns_ms: sample.direct_dns_ms,
+            direct_dns_failed: sample.direct_dns_ms.is_none(),
+        };
+        let router_healthy = sample.fault_domain != FaultDomain::Router
+            && sample.fault_domain != FaultDomain::LocalLink
+            && !sample.gateway_lost;
+        let delta_ms = match (sample.sys_dns_ms, sample.direct_dns_ms) {
+            (Some(sys), Some(direct)) if sys.is_finite() && direct.is_finite() => {
+                Some(sys - direct)
+            }
+            _ => None,
+        };
+        let online = !matches!(
+            sample.fault_domain,
+            FaultDomain::LocalLink | FaultDomain::TotalOffline
+        );
+
+        let internet_status = if !raw_snap.link_up
+            || sample.fault_domain == FaultDomain::TotalOffline
+            || sample.anycast_loss_pct >= 100.0
+        {
+            ChainNodeStatus::Down
+        } else if sample.fault_domain == FaultDomain::UpstreamBackbone
+            || sample.anycast_loss_pct > 0.0
+        {
+            ChainNodeStatus::Degraded
+        } else {
+            ChainNodeStatus::Healthy
+        };
+
+        let dns_detail = match (sample.sys_dns_ms, sample.direct_dns_ms) {
+            (Some(sys), Some(direct)) => format!("sys {sys:.1} ms vs direct {direct:.1} ms"),
+            (Some(sys), None) => format!("sys {sys:.1} ms"),
+            (None, Some(direct)) => format!("direct {direct:.1} ms"),
+            (None, None) => "resolver latency unavailable".to_owned(),
+        };
+
+        Self {
+            ts_ms: sample.ts_ms,
+            online,
+            fault_domain: sample.fault_domain,
+            router_healthy,
+            verdict_text: sample.verdict_text.clone(),
+            chain: vec![
+                ChainNode {
+                    id: ChainNodeId::Device,
+                    label: "Your Device".to_owned(),
+                    status: if raw_snap.link_up {
+                        ChainNodeStatus::Healthy
+                    } else {
+                        ChainNodeStatus::Down
+                    },
+                    endpoint: None,
+                    rtt_ms: None,
+                    detail: format!("{} link", sample.link_type.as_str()),
+                },
+                ChainNode {
+                    id: ChainNodeId::Router,
+                    label: "Router".to_owned(),
+                    status: if sample.gateway_lost {
+                        ChainNodeStatus::Down
+                    } else if !router_healthy {
+                        ChainNodeStatus::Degraded
+                    } else {
+                        ChainNodeStatus::Healthy
+                    },
+                    endpoint: sample.gateway_ip.clone(),
+                    rtt_ms: sample.gateway_ms,
+                    detail: sample
+                        .gateway_ms
+                        .map(|ms| format!("{ms:.1} ms RTT"))
+                        .unwrap_or_else(|| "gateway latency unavailable".to_owned()),
+                },
+                ChainNode {
+                    id: ChainNodeId::IspLine,
+                    label: "ISP Line".to_owned(),
+                    status: if sample.isp_hop_lost {
+                        ChainNodeStatus::Down
+                    } else if sample.isp_hop_ip.is_none() {
+                        ChainNodeStatus::Unknown
+                    } else if sample.fault_domain == FaultDomain::IspAccess {
+                        ChainNodeStatus::Degraded
+                    } else {
+                        ChainNodeStatus::Healthy
+                    },
+                    endpoint: sample.isp_hop_ip.clone(),
+                    rtt_ms: sample.isp_hop_ms,
+                    detail: sample
+                        .isp_hop_ms
+                        .map(|ms| format!("{ms:.1} ms RTT"))
+                        .unwrap_or_else(|| "ISP hop unavailable".to_owned()),
+                },
+                ChainNode {
+                    id: ChainNodeId::Internet,
+                    label: "Internet".to_owned(),
+                    status: internet_status,
+                    endpoint: Some("anycast quorum".to_owned()),
+                    rtt_ms: sample.anycast_ms,
+                    detail: sample
+                        .anycast_ms
+                        .map(|ms| format!("{ms:.1} ms avg, {:.1}% loss", sample.anycast_loss_pct))
+                        .unwrap_or_else(|| {
+                            format!("unreachable ({:.1}% loss)", sample.anycast_loss_pct)
+                        }),
+                },
+                ChainNode {
+                    id: ChainNodeId::Dns,
+                    label: "DNS".to_owned(),
+                    status: if sample.fault_domain == FaultDomain::DnsResolver {
+                        ChainNodeStatus::Degraded
+                    } else if sample.sys_dns_ms.is_none() {
+                        ChainNodeStatus::Unknown
+                    } else {
+                        ChainNodeStatus::Healthy
+                    },
+                    endpoint: None,
+                    rtt_ms: sample.sys_dns_ms,
+                    detail: dns_detail,
+                },
+            ],
+            readiness: grade_activities(
+                &raw_snap,
+                sample.fault_domain,
+                &BlameThresholds::default(),
+            ),
+            anycast_ms: sample.anycast_ms,
+            anycast_jitter_ms: sample.anycast_jitter_ms,
+            anycast_loss_pct: sample.anycast_loss_pct,
+            anycast_results: Vec::new(),
+            dns: DnsComparison {
+                sys_dns_ms: sample.sys_dns_ms,
+                sys_dns_failed: raw_snap.sys_dns_failed,
+                direct_dns_ms: sample.direct_dns_ms,
+                direct_dns_failed: raw_snap.direct_dns_failed,
+                delta_ms,
+            },
+            node: NodeMetadata {
+                mode,
+                version: crate::VERSION.to_owned(),
+                uptime_s,
+                interface_name: None,
+                link_type: sample.link_type,
+                dns_servers: Vec::new(),
+            },
+        }
+    }
+
+    /// Builds an initial waiting snapshot before any probe tick has completed.
+    pub fn empty(mode: NodeMode, uptime_s: u64) -> Self {
+        let raw_snap = ProbeSnapshot {
+            ts_ms: now_utc_ms(),
+            link_type: LinkType::Unknown,
+            link_up: true,
+            gateway_ip: None,
+            gateway_ms: None,
+            gateway_lost: false,
+            isp_hop_ip: None,
+            isp_hop_ms: None,
+            isp_hop_lost: false,
+            anycast_results: Vec::new(),
+            anycast_ms: None,
+            anycast_jitter_ms: None,
+            anycast_loss_pct: 0.0,
+            sys_dns_ms: None,
+            sys_dns_failed: false,
+            direct_dns_ms: None,
+            direct_dns_failed: false,
+        };
+        Self {
+            ts_ms: raw_snap.ts_ms,
+            online: true,
+            fault_domain: FaultDomain::Healthy,
+            router_healthy: true,
+            verdict_text: "Waiting for first probe tick.".to_owned(),
+            chain: vec![
+                ChainNode {
+                    id: ChainNodeId::Device,
+                    label: "Your Device".to_owned(),
+                    status: ChainNodeStatus::Unknown,
+                    endpoint: None,
+                    rtt_ms: None,
+                    detail: "awaiting probe".to_owned(),
+                },
+                ChainNode {
+                    id: ChainNodeId::Router,
+                    label: "Router".to_owned(),
+                    status: ChainNodeStatus::Unknown,
+                    endpoint: None,
+                    rtt_ms: None,
+                    detail: "awaiting probe".to_owned(),
+                },
+                ChainNode {
+                    id: ChainNodeId::IspLine,
+                    label: "ISP Line".to_owned(),
+                    status: ChainNodeStatus::Unknown,
+                    endpoint: None,
+                    rtt_ms: None,
+                    detail: "awaiting probe".to_owned(),
+                },
+                ChainNode {
+                    id: ChainNodeId::Internet,
+                    label: "Internet".to_owned(),
+                    status: ChainNodeStatus::Unknown,
+                    endpoint: None,
+                    rtt_ms: None,
+                    detail: "awaiting probe".to_owned(),
+                },
+                ChainNode {
+                    id: ChainNodeId::Dns,
+                    label: "DNS".to_owned(),
+                    status: ChainNodeStatus::Unknown,
+                    endpoint: None,
+                    rtt_ms: None,
+                    detail: "awaiting probe".to_owned(),
+                },
+            ],
+            readiness: grade_activities(
+                &raw_snap,
+                FaultDomain::Healthy,
+                &BlameThresholds::default(),
+            ),
+            anycast_ms: None,
+            anycast_jitter_ms: None,
+            anycast_loss_pct: 0.0,
+            anycast_results: Vec::new(),
+            dns: DnsComparison {
+                sys_dns_ms: None,
+                sys_dns_failed: false,
+                direct_dns_ms: None,
+                direct_dns_failed: false,
+                delta_ms: None,
+            },
+            node: NodeMetadata {
+                mode,
+                version: crate::VERSION.to_owned(),
+                uptime_s,
+                interface_name: None,
+                link_type: LinkType::Unknown,
+                dns_servers: Vec::new(),
+            },
+        }
+    }
 }
 
 /// One sampled point in the timeline series.
@@ -641,6 +904,42 @@ mod tests {
         );
         assert!(!offline_snap.online);
         assert_eq!(offline_snap.chain[0].status, ChainNodeStatus::Down);
+    }
+
+    #[test]
+    fn snapshot_from_sample_maps_loss_and_dns_detail_consistently() {
+        let mut sample = crate::model::ProbeSample {
+            id: 1,
+            ts_ms: 1_700_000_000_000,
+            fault_domain: FaultDomain::Healthy,
+            link_type: LinkType::Wifi,
+            gateway_ip: Some("192.168.1.1".to_owned()),
+            gateway_ms: Some(1.5),
+            gateway_lost: false,
+            isp_hop_ip: Some("10.10.0.1".to_owned()),
+            isp_hop_ms: Some(9.0),
+            isp_hop_lost: false,
+            anycast_ms: Some(25.0),
+            anycast_jitter_ms: Some(2.0),
+            anycast_loss_pct: 33.3,
+            sys_dns_ms: Some(22.0),
+            direct_dns_ms: Some(16.0),
+            verdict_text: "Partial loss.".to_owned(),
+        };
+        let partial = SnapshotResponse::from_sample(&sample, NodeMode::Daemon, 10);
+        assert_eq!(partial.chain[3].status, ChainNodeStatus::Degraded);
+        assert_eq!(partial.chain[4].detail, "sys 22.0 ms vs direct 16.0 ms");
+        assert_eq!(partial.dns.delta_ms, Some(6.0));
+
+        sample.anycast_loss_pct = 100.0;
+        sample.anycast_ms = None;
+        let down = SnapshotResponse::from_sample(&sample, NodeMode::Desktop, 20);
+        assert_eq!(down.chain[3].status, ChainNodeStatus::Down);
+        assert_eq!(down.node.mode, NodeMode::Desktop);
+
+        let empty = SnapshotResponse::empty(NodeMode::Daemon, 0);
+        assert_eq!(empty.chain.len(), 5);
+        assert_eq!(empty.verdict_text, "Waiting for first probe tick.");
     }
 
     #[test]

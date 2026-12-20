@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 import type {
   FaultDomain,
+  OutageBand,
   TimelinePoint,
   TimelineResponse,
   TimeWindow,
@@ -22,12 +23,15 @@ const WINDOW_OPTIONS: TimeWindow[] = ["1h", "24h", "7d", "30d"];
 
 const CHART_WIDTH = 680;
 const CHART_HEIGHT = 176;
-const PAD_LEFT = 50;
-const PAD_RIGHT = 18;
-const PAD_TOP = 16;
+const PAD_LEFT = 48;
+const PAD_RIGHT = 58;
+const PAD_TOP = 14;
 const PAD_BOTTOM = 24;
 const PLOT_WIDTH = CHART_WIDTH - PAD_LEFT - PAD_RIGHT;
 const PLOT_HEIGHT = CHART_HEIGHT - PAD_TOP - PAD_BOTTOM;
+
+const FAST_THRESHOLD_MS = 40;
+const SLOW_THRESHOLD_MS = 90;
 
 const WINDOW_MS: Record<TimeWindow, number> = {
   "1h": 3_600_000,
@@ -35,6 +39,8 @@ const WINDOW_MS: Record<TimeWindow, number> = {
   "7d": 604_800_000,
   "30d": 2_592_000_000,
 };
+
+type GraphDetailMode = "simple" | "compare";
 
 interface ParsedVerdictSnapshot {
   fault_domain?: FaultDomain;
@@ -53,6 +59,13 @@ interface SeriesVisibility {
   router: boolean;
 }
 
+interface TimelineStats {
+  minAny: number | null;
+  maxAny: number | null;
+  latestAny: number | null;
+  avgRouter: number | null;
+}
+
 function parseVerdictSnapshot(raw: string): ParsedVerdictSnapshot {
   try {
     const parsed = JSON.parse(raw) as ParsedVerdictSnapshot;
@@ -66,13 +79,73 @@ function speedGrade(ms: number | null): string {
   if (ms === null || !Number.isFinite(ms)) {
     return "No reply";
   }
-  if (ms <= 40) {
+  if (ms <= FAST_THRESHOLD_MS) {
     return "Fast";
   }
-  if (ms <= 90) {
+  if (ms <= SLOW_THRESHOLD_MS) {
     return "Slow";
   }
   return "High lag";
+}
+
+function computeStats(points: TimelinePoint[]): TimelineStats {
+  let minAny = Infinity;
+  let maxAny = -Infinity;
+  let latestAny: number | null = null;
+  let routerSum = 0;
+  let routerCount = 0;
+
+  for (const point of points) {
+    if (point.anycast_ms !== null && Number.isFinite(point.anycast_ms)) {
+      if (point.anycast_ms < minAny) minAny = point.anycast_ms;
+      if (point.anycast_ms > maxAny) maxAny = point.anycast_ms;
+      latestAny = point.anycast_ms;
+    }
+    if (point.gateway_ms !== null && Number.isFinite(point.gateway_ms)) {
+      routerSum += point.gateway_ms;
+      routerCount += 1;
+    }
+  }
+
+  return {
+    minAny: Number.isFinite(minAny) ? minAny : null,
+    maxAny: Number.isFinite(maxAny) ? maxAny : null,
+    latestAny,
+    avgRouter: routerCount > 0 ? routerSum / routerCount : null,
+  };
+}
+
+/** Builds a 1-sentence plain-English takeaway summarizing the active window. */
+function summarizeTimeline(stats: TimelineStats, outageBands: OutageBand[]): string {
+  const { minAny, maxAny, avgRouter } = stats;
+  const outageCount = outageBands.length;
+  if (outageCount > 0) {
+    const plural = outageCount === 1 ? "dropout" : "dropouts";
+    if (maxAny !== null && avgRouter !== null) {
+      return `${outageCount} ${plural} recorded; peaked at ${Math.round(maxAny)} ms while Router averaged ${avgRouter.toFixed(1)} ms.`;
+    }
+    if (maxAny !== null) {
+      return `${outageCount} ${plural} recorded; peaked at ${Math.round(maxAny)} ms in this window.`;
+    }
+    return `${outageCount} ${plural} recorded in this window.`;
+  }
+  if (minAny === null || maxAny === null) {
+    return "Lower is faster · Hover to inspect.";
+  }
+  if (maxAny > SLOW_THRESHOLD_MS) {
+    return `Spiked to ${Math.round(maxAny)} ms (high lag) · Lower is faster.`;
+  }
+  if (maxAny > FAST_THRESHOLD_MS) {
+    return `Mostly steady, with slower spikes up to ${Math.round(maxAny)} ms · Lower is faster.`;
+  }
+  const low = Math.round(minAny);
+  const high = Math.round(maxAny);
+  const range = low === high ? `${low} ms` : `${low}-${high} ms`;
+  return `Stayed fast (${range}) with 0 spikes · Lower is faster.`;
+}
+
+function diamondPoints(cx: number, cy: number, r: number): string {
+  return `${cx.toFixed(1)},${(cy - r).toFixed(1)} ${(cx + r).toFixed(1)},${cy.toFixed(1)} ${cx.toFixed(1)},${(cy + r).toFixed(1)} ${(cx - r).toFixed(1)},${cy.toFixed(1)}`;
 }
 
 /** Splits finite numeric points into contiguous runs so gaps stay unbridged. */
@@ -189,14 +262,16 @@ export interface SeismographProps {
   onWindowChange: (next: TimeWindow) => void;
 }
 
-/** Dark charcoal focal delay chart with plain-English reading cues and interactive series toggles. */
+/** WCAG-compliant focal delay chart with quality zones, distinct shapes, plain-English takeaway, and Simple/Compare modes. */
 export function Seismograph({
   timeline,
   windowRange,
   onWindowChange,
 }: SeismographProps) {
+  const descId = useId();
   const [selectedMomentId, setSelectedMomentId] = useState<number | null>(null);
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
+  const [graphMode, setGraphMode] = useState<GraphDetailMode>("compare");
   const [visibleSeries, setVisibleSeries] = useState<SeriesVisibility>({
     internet: true,
     isp: true,
@@ -210,6 +285,15 @@ export function Seismograph({
     moments.find((m) => m.id === selectedMomentId) ?? null;
 
   const hasPoints = points.length > 0;
+  const stats = computeStats(points);
+  const takeaway = hasPoints
+    ? summarizeTimeline(stats, outageBands)
+    : "Lower is faster · Spikes mean lag · Red bands mean dropouts";
+
+  const showInternet = graphMode === "simple" || visibleSeries.internet;
+  const showIsp = graphMode === "compare" && visibleSeries.isp;
+  const showRouter = graphMode === "compare" && visibleSeries.router;
+
   const activeIndex =
     hasPoints && inspectedIndex !== null
       ? Math.max(0, Math.min(points.length - 1, inspectedIndex))
@@ -254,7 +338,8 @@ export function Seismograph({
   }
 
   const timeSpan = maxTs > minTs ? maxTs - minTs : 1;
-  const maxRtt = rawMaxRtt > 0 ? Math.max(20, Math.ceil((rawMaxRtt * 1.18) / 5) * 5) : 50;
+  // Keep healthy ~20 ms curves clearly inside the lower Fast zone (< 40 ms).
+  const maxRtt = Math.max(50, rawMaxRtt > 0 ? Math.ceil((rawMaxRtt * 1.18) / 5) * 5 : 50);
 
   const xForTs = (tsMs: number): number => {
     if (maxTs <= minTs) {
@@ -274,8 +359,18 @@ export function Seismograph({
   const anycastSegs = buildSeriesSegments(points, (p) => p.anycast_ms, xForTs, yForMs);
   const gatewaySegs = buildSeriesSegments(points, (p) => p.gateway_ms, xForTs, yForMs);
   const ispSegs = buildSeriesSegments(points, (p) => p.isp_hop_ms, xForTs, yForMs);
-  const yTicks = [0, Math.round(maxRtt / 2), maxRtt];
-  const showLagThreshold = maxRtt >= 55;
+
+  const yBase = PAD_TOP + PLOT_HEIGHT;
+  const yFastTop = yForMs(Math.min(FAST_THRESHOLD_MS, maxRtt));
+  const ySlowTop = yForMs(Math.min(SLOW_THRESHOLD_MS, maxRtt));
+  const showSlowBand = maxRtt > FAST_THRESHOLD_MS + 2;
+  const showHighLagBand = maxRtt >= SLOW_THRESHOLD_MS + 5;
+
+  const yTicks: number[] = [0, FAST_THRESHOLD_MS];
+  if (showHighLagBand && maxRtt - SLOW_THRESHOLD_MS >= 18) {
+    yTicks.push(SLOW_THRESHOLD_MS);
+  }
+  yTicks.push(maxRtt);
 
   const selectedVerdict = selectedMoment
     ? parseVerdictSnapshot(selectedMoment.verdict_snapshot_json)
@@ -283,8 +378,41 @@ export function Seismograph({
 
   const activeX = activePoint ? xForTs(activePoint.ts_ms) : 0;
   const tooltipLeftPct = activePoint
-    ? Math.max(12, Math.min(68, (activeX / CHART_WIDTH) * 100))
+    ? Math.max(12, Math.min(62, (activeX / CHART_WIDTH) * 100))
     : 50;
+
+  let latestAnycastCoord: Coord | null = null;
+  if (showInternet && anycastSegs.length > 0) {
+    const lastSeg = anycastSegs[anycastSegs.length - 1];
+    if (lastSeg.length > 0) {
+      latestAnycastCoord = lastSeg[lastSeg.length - 1];
+    }
+  }
+  const liveTagText = stats.latestAny !== null ? `${Math.round(stats.latestAny)} ms` : null;
+  const liveTagY = latestAnycastCoord
+    ? Math.max(PAD_TOP + 10, Math.min(yBase - 10, latestAnycastCoord.y))
+    : null;
+
+  let latestIspCoord: Coord | null = null;
+  if (showIsp && ispSegs.length > 0) {
+    const lastSeg = ispSegs[ispSegs.length - 1];
+    if (lastSeg.length > 0) {
+      latestIspCoord = lastSeg[lastSeg.length - 1];
+    }
+  }
+  let latestRouterCoord: Coord | null = null;
+  if (showRouter && gatewaySegs.length > 0) {
+    const lastSeg = gatewaySegs[gatewaySegs.length - 1];
+    if (lastSeg.length > 0) {
+      latestRouterCoord = lastSeg[lastSeg.length - 1];
+    }
+  }
+
+  const accessibleSummary = hasPoints
+    ? `${takeaway} ${points.length} samples shown. ${
+        stats.latestAny !== null ? `Latest internet delay ${formatMs(stats.latestAny)}.` : ""
+      }`
+    : "No probe samples recorded in the selected time window.";
 
   function toggleSeries(key: keyof SeriesVisibility) {
     setVisibleSeries((prev) => {
@@ -352,7 +480,7 @@ export function Seismograph({
 
   return (
     <section
-      className="lp-card-dark p-4 sm:p-5 flex flex-col gap-2.5"
+      className="lp-card-dark p-4 sm:p-5 flex flex-col gap-2"
       aria-label="Internet delay graph"
     >
       <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
@@ -367,8 +495,8 @@ export function Seismograph({
               </span>
             )}
           </div>
-          <span className="text-xs text-stage-muted truncate">
-            Lower is faster · Spikes mean lag · Hover to inspect
+          <span className="text-xs text-stage-muted truncate" data-takeaway="true">
+            {takeaway}
           </span>
         </div>
 
@@ -423,13 +551,89 @@ export function Seismograph({
             <svg
               data-seismograph="true"
               data-framed={isLiveSessionFramed ? "session" : "window"}
+              data-mode={graphMode}
               viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
               className="w-full h-full block"
               role="img"
               aria-label="Internet delay over time comparing total Internet ping, Your ISP, and Home Router"
+              aria-describedby={descId}
               onPointerMove={handlePointerMove}
               onPointerLeave={() => setInspectedIndex(null)}
             >
+              <desc id={descId}>{accessibleSummary}</desc>
+
+              {/* Horizontal WCAG quality zones */}
+              <g data-quality-zones="true" pointerEvents="none">
+                <rect
+                  data-zone="fast"
+                  x={PAD_LEFT}
+                  y={yFastTop}
+                  width={PLOT_WIDTH}
+                  height={Math.max(0, yBase - yFastTop)}
+                  fill="#4ade80"
+                  fillOpacity={0.055}
+                />
+                {showSlowBand && (
+                  <rect
+                    data-zone="slow"
+                    x={PAD_LEFT}
+                    y={ySlowTop}
+                    width={PLOT_WIDTH}
+                    height={Math.max(0, yFastTop - ySlowTop)}
+                    fill="#fbbf24"
+                    fillOpacity={0.065}
+                  />
+                )}
+                {showHighLagBand && (
+                  <rect
+                    data-zone="high-lag"
+                    x={PAD_LEFT}
+                    y={PAD_TOP}
+                    width={PLOT_WIDTH}
+                    height={Math.max(0, ySlowTop - PAD_TOP)}
+                    fill="#f87171"
+                    fillOpacity={0.075}
+                  />
+                )}
+                <text
+                  x={PAD_LEFT + 6}
+                  y={Math.min(yBase - 5, yFastTop + 13)}
+                  fill="#86efac"
+                  fontSize={9.5}
+                  fontFamily="var(--font-sans)"
+                  fontWeight={600}
+                  opacity={0.78}
+                >
+                  Fast
+                </text>
+                {showSlowBand && yFastTop - ySlowTop >= 18 && (
+                  <text
+                    x={PAD_LEFT + 6}
+                    y={ySlowTop + 12}
+                    fill="#fde68a"
+                    fontSize={9.5}
+                    fontFamily="var(--font-sans)"
+                    fontWeight={600}
+                    opacity={0.82}
+                  >
+                    Slow (40+ ms)
+                  </text>
+                )}
+                {showHighLagBand && ySlowTop - PAD_TOP >= 14 && (
+                  <text
+                    x={PAD_LEFT + 6}
+                    y={PAD_TOP + 10}
+                    fill="#fca5a5"
+                    fontSize={9.5}
+                    fontFamily="var(--font-sans)"
+                    fontWeight={600}
+                    opacity={0.85}
+                  >
+                    High lag (90+ ms)
+                  </text>
+                )}
+              </g>
+
               {yTicks.map((tick, tickIdx) => {
                 const y = yForMs(tick);
                 const tickLabel =
@@ -438,22 +642,29 @@ export function Seismograph({
                     : tickIdx === yTicks.length - 1
                       ? `${tick} ms`
                       : String(tick);
+                const isFastLine = tick === FAST_THRESHOLD_MS;
+                const isSlowLine = tick === SLOW_THRESHOLD_MS;
+                const stroke = isFastLine
+                  ? "rgba(251,191,36,0.42)"
+                  : isSlowLine
+                    ? "rgba(248,113,113,0.45)"
+                    : "rgba(255,255,255,0.10)";
                 return (
                   <g key={tick}>
                     <line
                       x1={PAD_LEFT}
                       y1={y}
-                      x2={CHART_WIDTH - PAD_RIGHT}
+                      x2={PAD_LEFT + PLOT_WIDTH}
                       y2={y}
-                      stroke="rgba(255,255,255,0.08)"
-                      strokeWidth={1}
-                      strokeDasharray={tickIdx === 0 ? undefined : "3 4"}
+                      stroke={stroke}
+                      strokeWidth={isFastLine || isSlowLine ? 1.15 : 1}
+                      strokeDasharray={tickIdx === 0 ? undefined : "4 4"}
                     />
                     <text
-                      x={PAD_LEFT - 8}
-                      y={y + 4}
+                      x={PAD_LEFT - 7}
+                      y={y + 3.5}
                       textAnchor="end"
-                      fill="#a1a1aa"
+                      fill={isFastLine ? "#fde68a" : isSlowLine ? "#fca5a5" : "#d4d4d8"}
                       fontSize={10}
                       fontFamily="var(--font-mono)"
                     >
@@ -463,35 +674,10 @@ export function Seismograph({
                 );
               })}
 
-              {showLagThreshold && (
-                <g pointerEvents="none">
-                  <line
-                    x1={PAD_LEFT}
-                    y1={yForMs(50)}
-                    x2={CHART_WIDTH - PAD_RIGHT}
-                    y2={yForMs(50)}
-                    stroke="rgba(251,191,36,0.34)"
-                    strokeWidth={1}
-                    strokeDasharray="4 4"
-                  />
-                  <text
-                    x={CHART_WIDTH - PAD_RIGHT - 4}
-                    y={yForMs(50) - 4}
-                    textAnchor="end"
-                    fill="#fbbf24"
-                    fontSize={9.5}
-                    fontFamily="var(--font-mono)"
-                    opacity={0.85}
-                  >
-                    50 ms lag line
-                  </text>
-                </g>
-              )}
-
               {outageBands.map((band) => {
                 const bandStart = xForTs(band.start_ts_ms);
                 const bandEnd = xForTs(band.end_ts_ms ?? maxTs);
-                const width = Math.max(5, bandEnd - bandStart);
+                const width = Math.max(6, bandEnd - bandStart);
                 return (
                   <g key={band.incident_id}>
                     <rect
@@ -501,7 +687,7 @@ export function Seismograph({
                       width={width}
                       height={PLOT_HEIGHT}
                       fill="#f87171"
-                      opacity={0.18}
+                      opacity={0.22}
                     />
                     <line
                       x1={bandStart}
@@ -509,25 +695,25 @@ export function Seismograph({
                       x2={bandStart + width}
                       y2={PAD_TOP}
                       stroke="#f87171"
-                      strokeWidth={2}
+                      strokeWidth={2.5}
                     />
                   </g>
                 );
               })}
 
-              {visibleSeries.internet &&
+              {showInternet &&
                 anycastSegs.map((seg, idx) =>
                   seg.length >= 2 ? (
                     <path
                       key={`area-${idx}`}
                       d={buildAreaPath(seg)}
                       fill="#4ade80"
-                      fillOpacity={0.09}
+                      fillOpacity={0.12}
                     />
                   ) : null,
                 )}
 
-              {visibleSeries.isp &&
+              {showIsp &&
                 ispSegs.map((seg, idx) =>
                   seg.length >= 2 ? (
                     <path
@@ -535,21 +721,22 @@ export function Seismograph({
                       d={monotoneCubicPath(seg)}
                       fill="none"
                       stroke="var(--series-isp)"
-                      strokeWidth={1.6}
-                      strokeDasharray="4 3"
+                      strokeWidth={2.2}
+                      strokeDasharray="6 4"
+                      strokeLinecap="round"
                     />
                   ) : (
-                    <circle
+                    <polygon
                       key={`isp-dot-${idx}`}
-                      cx={seg[0].x}
-                      cy={seg[0].y}
-                      r={2.8}
+                      points={diamondPoints(seg[0].x, seg[0].y, 4)}
                       fill="var(--series-isp)"
+                      stroke="#111211"
+                      strokeWidth={1}
                     />
                   ),
                 )}
 
-              {visibleSeries.router &&
+              {showRouter &&
                 gatewaySegs.map((seg, idx) =>
                   seg.length >= 2 ? (
                     <path
@@ -557,20 +744,26 @@ export function Seismograph({
                       d={monotoneCubicPath(seg)}
                       fill="none"
                       stroke="var(--series-gateway)"
-                      strokeWidth={1.5}
+                      strokeWidth={2.0}
+                      strokeDasharray="2 4"
+                      strokeLinecap="round"
                     />
                   ) : (
-                    <circle
+                    <rect
                       key={`gw-dot-${idx}`}
-                      cx={seg[0].x}
-                      cy={seg[0].y}
-                      r={2.6}
+                      x={seg[0].x - 3.2}
+                      y={seg[0].y - 3.2}
+                      width={6.4}
+                      height={6.4}
+                      rx={1.2}
                       fill="var(--series-gateway)"
+                      stroke="#111211"
+                      strokeWidth={1}
                     />
                   ),
                 )}
 
-              {visibleSeries.internet &&
+              {showInternet &&
                 anycastSegs.map((seg, idx) =>
                   seg.length >= 2 ? (
                     <path
@@ -578,7 +771,7 @@ export function Seismograph({
                       d={monotoneCubicPath(seg)}
                       fill="none"
                       stroke="var(--series-anycast)"
-                      strokeWidth={2.35}
+                      strokeWidth={3.2}
                       strokeLinecap="round"
                     />
                   ) : (
@@ -586,8 +779,10 @@ export function Seismograph({
                       key={`any-dot-${idx}`}
                       cx={seg[0].x}
                       cy={seg[0].y}
-                      r={3.8}
+                      r={4.6}
                       fill="var(--series-anycast)"
+                      stroke="#111211"
+                      strokeWidth={1.5}
                     />
                   ),
                 )}
@@ -601,15 +796,15 @@ export function Seismograph({
                       x1={x}
                       y1={PAD_TOP}
                       x2={x}
-                      y2={PAD_TOP + PLOT_HEIGHT}
-                      stroke={isSelected ? "#4ade80" : "rgba(255,255,255,0.28)"}
-                      strokeWidth={isSelected ? 1.8 : 1.2}
+                      y2={yBase}
+                      stroke={isSelected ? "#4ade80" : "rgba(255,255,255,0.34)"}
+                      strokeWidth={isSelected ? 2 : 1.2}
                       strokeDasharray="2 3"
                     />
                     <circle
                       cx={x}
                       cy={PAD_TOP + 6}
-                      r={4}
+                      r={4.2}
                       fill={isSelected ? "#4ade80" : "#ffffff"}
                       stroke="#111211"
                       strokeWidth={1.5}
@@ -618,45 +813,113 @@ export function Seismograph({
                 );
               })}
 
+              {/* Distinct endpoint shapes (WCAG 1.4.1 non-color differentiation) */}
+              {!activePoint && latestIspCoord && (
+                <polygon
+                  points={diamondPoints(latestIspCoord.x, latestIspCoord.y, 4.4)}
+                  fill="var(--series-isp)"
+                  stroke="#111211"
+                  strokeWidth={1.4}
+                  pointerEvents="none"
+                />
+              )}
+              {!activePoint && latestRouterCoord && (
+                <rect
+                  x={latestRouterCoord.x - 3.6}
+                  y={latestRouterCoord.y - 3.6}
+                  width={7.2}
+                  height={7.2}
+                  rx={1.4}
+                  fill="var(--series-gateway)"
+                  stroke="#111211"
+                  strokeWidth={1.4}
+                  pointerEvents="none"
+                />
+              )}
+              {!activePoint && latestAnycastCoord && (
+                <g pointerEvents="none" data-live-beacon="true">
+                  <circle
+                    cx={latestAnycastCoord.x}
+                    cy={latestAnycastCoord.y}
+                    r={8}
+                    fill="#4ade80"
+                    opacity={0.24}
+                  />
+                  <circle
+                    cx={latestAnycastCoord.x}
+                    cy={latestAnycastCoord.y}
+                    r={4.6}
+                    fill="var(--series-anycast)"
+                    stroke="#111211"
+                    strokeWidth={1.6}
+                  />
+                </g>
+              )}
+
+              {/* Live right-edge value callout pinned inside right gutter */}
+              {liveTagText !== null && liveTagY !== null && (
+                <g data-live-callout="true" pointerEvents="none">
+                  <rect
+                    x={PAD_LEFT + PLOT_WIDTH + 6}
+                    y={liveTagY - 10}
+                    width={46}
+                    height={20}
+                    rx={6}
+                    fill="#4ade80"
+                  />
+                  <text
+                    x={PAD_LEFT + PLOT_WIDTH + 29}
+                    y={liveTagY + 3.5}
+                    textAnchor="middle"
+                    fill="#052e16"
+                    fontSize={10.5}
+                    fontWeight={700}
+                    fontFamily="var(--font-mono)"
+                  >
+                    {liveTagText}
+                  </text>
+                </g>
+              )}
+
               {activePoint && (
                 <g data-crosshair="true" pointerEvents="none">
                   <line
                     x1={activeX}
                     y1={PAD_TOP}
                     x2={activeX}
-                    y2={PAD_TOP + PLOT_HEIGHT}
-                    stroke="rgba(255,255,255,0.45)"
-                    strokeWidth={1}
+                    y2={yBase}
+                    stroke="rgba(255,255,255,0.52)"
+                    strokeWidth={1.2}
                     strokeDasharray="3 2"
                   />
-                  {visibleSeries.isp && activePoint.isp_hop_ms !== null && (
-                    <circle
-                      cx={activeX}
-                      cy={yForMs(activePoint.isp_hop_ms)}
-                      r={3.4}
+                  {showIsp && activePoint.isp_hop_ms !== null && (
+                    <polygon
+                      points={diamondPoints(activeX, yForMs(activePoint.isp_hop_ms), 4.8)}
                       fill="var(--series-isp)"
                       stroke="#111211"
                       strokeWidth={1.5}
                     />
                   )}
-                  {visibleSeries.router && activePoint.gateway_ms !== null && (
-                    <circle
-                      cx={activeX}
-                      cy={yForMs(activePoint.gateway_ms)}
-                      r={3.4}
+                  {showRouter && activePoint.gateway_ms !== null && (
+                    <rect
+                      x={activeX - 4}
+                      y={yForMs(activePoint.gateway_ms) - 4}
+                      width={8}
+                      height={8}
+                      rx={1.5}
                       fill="var(--series-gateway)"
                       stroke="#111211"
                       strokeWidth={1.5}
                     />
                   )}
-                  {visibleSeries.internet && activePoint.anycast_ms !== null && (
+                  {showInternet && activePoint.anycast_ms !== null && (
                     <circle
                       cx={activeX}
                       cy={yForMs(activePoint.anycast_ms)}
-                      r={4.5}
+                      r={5.2}
                       fill="var(--series-anycast)"
                       stroke="#111211"
-                      strokeWidth={1.5}
+                      strokeWidth={1.6}
                     />
                   )}
                 </g>
@@ -665,17 +928,17 @@ export function Seismograph({
               <text
                 x={PAD_LEFT}
                 y={CHART_HEIGHT - 7}
-                fill="#a1a1aa"
+                fill="#d4d4d8"
                 fontSize={10}
                 fontFamily="var(--font-mono)"
               >
                 {timeFmt(minTs)}
               </text>
               <text
-                x={CHART_WIDTH - PAD_RIGHT}
+                x={PAD_LEFT + PLOT_WIDTH}
                 y={CHART_HEIGHT - 7}
                 textAnchor="end"
-                fill="#a1a1aa"
+                fill="#d4d4d8"
                 fontSize={10}
                 fontFamily="var(--font-mono)"
               >
@@ -705,59 +968,96 @@ export function Seismograph({
               {formatMs(latestPoint.isp_hop_ms)}
             </span>
           ) : null}
+          {outageBands.length > 0 && (
+            <span className="inline-flex items-center gap-1 shrink-0 text-[#fca5a5] font-sans font-medium">
+              <svg width="8" height="8" aria-hidden="true">
+                <circle cx="4" cy="4" r="3.5" fill="#f87171" />
+              </svg>
+              <span>Dropout</span>
+            </span>
+          )}
         </div>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-xs text-stage-muted">
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Toggle graph lines">
-          <button
-            type="button"
-            className="lp-legend-btn pressable"
-            aria-pressed={visibleSeries.internet}
-            onClick={() => toggleSeries("internet")}
-          >
-            <svg width="12" height="4" aria-hidden="true">
-              <line x1="0" y1="2" x2="12" y2="2" stroke="var(--series-anycast)" strokeWidth="2.5" strokeLinecap="round" />
-            </svg>
-            <span>Internet</span>
-          </button>
-          <button
-            type="button"
-            className="lp-legend-btn pressable"
-            aria-pressed={visibleSeries.isp}
-            onClick={() => toggleSeries("isp")}
-          >
-            <svg width="12" height="4" aria-hidden="true">
-              <line
-                x1="0"
-                y1="2"
-                x2="12"
-                y2="2"
-                stroke="var(--series-isp)"
-                strokeWidth="2"
-                strokeDasharray="3 2.5"
-                strokeLinecap="round"
-              />
-            </svg>
-            <span>ISP</span>
-          </button>
-          <button
-            type="button"
-            className="lp-legend-btn pressable"
-            aria-pressed={visibleSeries.router}
-            onClick={() => toggleSeries("router")}
-          >
-            <svg width="12" height="4" aria-hidden="true">
-              <line x1="0" y1="2" x2="12" y2="2" stroke="var(--series-gateway)" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-            <span>Router</span>
-          </button>
-          <span className="inline-flex items-center gap-1.5 px-1.5 text-stage-muted">
-            <svg width="9" height="9" aria-hidden="true">
-              <circle cx="4.5" cy="4.5" r="4" fill="#f87171" opacity="0.6" />
-            </svg>
-            <span>Dropout</span>
-          </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="lp-mode-switch" role="group" aria-label="Graph detail mode">
+            <button
+              type="button"
+              className="lp-mode-btn pressable"
+              aria-pressed={graphMode === "simple"}
+              onClick={() => setGraphMode("simple")}
+            >
+              Simple
+            </button>
+            <button
+              type="button"
+              className="lp-mode-btn pressable"
+              aria-pressed={graphMode === "compare"}
+              onClick={() => setGraphMode("compare")}
+            >
+              Compare
+            </button>
+          </div>
+
+          {graphMode === "compare" && (
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Toggle graph lines">
+              <button
+                type="button"
+                className="lp-legend-btn pressable"
+                aria-pressed={visibleSeries.internet}
+                onClick={() => toggleSeries("internet")}
+              >
+                <svg width="16" height="10" aria-hidden="true">
+                  <line x1="0" y1="5" x2="11" y2="5" stroke="var(--series-anycast)" strokeWidth="2.8" strokeLinecap="round" />
+                  <circle cx="12" cy="5" r="3" fill="var(--series-anycast)" />
+                </svg>
+                <span>Internet</span>
+              </button>
+              <button
+                type="button"
+                className="lp-legend-btn pressable"
+                aria-pressed={visibleSeries.isp}
+                onClick={() => toggleSeries("isp")}
+              >
+                <svg width="16" height="10" aria-hidden="true">
+                  <line
+                    x1="0"
+                    y1="5"
+                    x2="11"
+                    y2="5"
+                    stroke="var(--series-isp)"
+                    strokeWidth="2.1"
+                    strokeDasharray="4 2.5"
+                    strokeLinecap="round"
+                  />
+                  <polygon points={diamondPoints(12.2, 5, 3.2)} fill="var(--series-isp)" />
+                </svg>
+                <span>ISP</span>
+              </button>
+              <button
+                type="button"
+                className="lp-legend-btn pressable"
+                aria-pressed={visibleSeries.router}
+                onClick={() => toggleSeries("router")}
+              >
+                <svg width="16" height="10" aria-hidden="true">
+                  <line
+                    x1="0"
+                    y1="5"
+                    x2="11"
+                    y2="5"
+                    stroke="var(--series-gateway)"
+                    strokeWidth="2"
+                    strokeDasharray="1.8 3"
+                    strokeLinecap="round"
+                  />
+                  <rect x="9.5" y="2.3" width="5.4" height="5.4" rx="1" fill="var(--series-gateway)" />
+                </svg>
+                <span>Router</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {moments.length > 0 && (

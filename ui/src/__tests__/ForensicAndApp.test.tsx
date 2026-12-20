@@ -145,7 +145,7 @@ describe("Seismograph", () => {
       sys_dns_ms: 21.0,
       direct_dns_ms: 17.0,
     }));
-    render(
+    const { container } = render(
       <Seismograph
         timeline={{
           ...POPULATED_TIMELINE,
@@ -158,14 +158,16 @@ describe("Seismograph", () => {
     );
 
     const stage = screen.getByRole("group", { name: /interactive latency timeline/i });
+    const readout = container.querySelector('[data-readout="true"]');
+    expect(readout).not.toBeNull();
     fireEvent.keyDown(stage, { key: "ArrowRight" });
-    expect(screen.getByText(/Inspecting .*42\.5 ms/)).toBeInTheDocument();
+    expect(within(readout as HTMLElement).getByText(/Inspecting .*42\.5 ms/)).toBeInTheDocument();
 
     fireEvent.keyDown(stage, { key: "ArrowLeft" });
-    expect(screen.getByText(/Inspecting .*19\.0 ms/)).toBeInTheDocument();
+    expect(within(readout as HTMLElement).getByText(/Inspecting .*19\.0 ms/)).toBeInTheDocument();
 
     fireEvent.keyDown(stage, { key: "Escape" });
-    expect(screen.getByText(/Latest .*42\.5 ms/)).toBeInTheDocument();
+    expect(within(readout as HTMLElement).getByText(/Latest .*42\.5 ms/)).toBeInTheDocument();
   });
   it("frames short live sessions across the full chart width without NaN", () => {
     const startMs = 1766148000000;
@@ -245,6 +247,30 @@ describe("Seismograph", () => {
 
     await user.click(internetBtn);
     expect(internetBtn).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("shows plain-English takeaway, quality zones, and switches between Simple and Compare modes", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <Seismograph timeline={POPULATED_TIMELINE} windowRange="24h" onWindowChange={vi.fn()} />,
+    );
+
+    expect(container.querySelector('[data-takeaway="true"]')?.textContent).toMatch(/1 dropout recorded/i);
+    expect(container.querySelector('rect[data-zone="fast"]')).not.toBeNull();
+    expect(container.querySelector('g[data-live-callout="true"]')).not.toBeNull();
+
+    const simpleBtn = screen.getByRole("button", { name: /^simple$/i });
+    const compareBtn = screen.getByRole("button", { name: /^compare$/i });
+    expect(compareBtn).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(simpleBtn);
+    expect(simpleBtn).toHaveAttribute("aria-pressed", "true");
+    expect(container.querySelector("svg[data-seismograph='true']")?.getAttribute("data-mode")).toBe("simple");
+    expect(screen.queryByRole("button", { name: /^router$/i })).not.toBeInTheDocument();
+
+    await user.click(compareBtn);
+    expect(compareBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^router$/i })).toBeInTheDocument();
   });
 });
 

@@ -48,7 +48,7 @@
 
   --series-anycast: #4ade80;
   --series-isp: #fbbf24;
-  --series-gateway: #9ca3af;
+  --series-gateway: #e2e8f0;
   --series-outage: #f87171;
 
   --shadow-card:
@@ -875,7 +875,7 @@ data {
 
 /* Dark focal latency plot stage */
 .seismograph-stage {
-  height: 162px;
+  height: 164px;
   width: 100%;
   position: relative;
   overflow: hidden;
@@ -883,6 +883,42 @@ data {
   border-radius: var(--radius-inner);
   background-color: var(--stage-elevated);
   contain: layout paint;
+}
+
+.lp-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background-color: var(--stage-elevated);
+  border: 1px solid var(--stage-border);
+  flex-shrink: 0;
+}
+
+.lp-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-target);
+  padding-inline: 11px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background-color: transparent;
+  color: var(--stage-muted);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.lp-mode-btn[aria-pressed="true"] {
+  background-color: var(--emerald-bright);
+  color: var(--emerald-on-bright);
+  font-weight: 700;
+}
+
+.lp-mode-btn:focus-visible {
+  outline-color: var(--emerald-bright);
 }
 
 .lp-legend-btn {

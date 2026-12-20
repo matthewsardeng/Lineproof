@@ -609,6 +609,17 @@ async function main() {
     await delay(150);
     console.log("OK interactive chart window switch + ArrowRight/Escape inspection");
 
+    // Graph Simple/Compare mode switch and legend toggle check.
+    await evalValue(`Array.from(document.querySelectorAll('[aria-label="Graph detail mode"] button')).find((b) => b.textContent.trim() === "Simple")?.click()`);
+    await delay(100);
+    const isSimple = await evalValue(`document.querySelector("svg[data-seismograph='true']")?.getAttribute("data-mode") === "simple"`);
+    if (!isSimple) {
+      throw new Error("Graph Simple mode toggle failed");
+    }
+    await evalValue(`Array.from(document.querySelectorAll('[aria-label="Graph detail mode"] button')).find((b) => b.textContent.trim() === "Compare")?.click()`);
+    await delay(100);
+    console.log("OK interactive graph Simple/Compare mode toggle");
+
     // Graph legend toggle check.
     await evalValue(`Array.from(document.querySelectorAll('[aria-label="Toggle graph lines"] button')).find((b) => b.textContent.trim() === "Router")?.click()`);
     await delay(100);

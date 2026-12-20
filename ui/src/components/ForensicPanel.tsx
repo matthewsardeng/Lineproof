@@ -127,14 +127,14 @@ export function ForensicPanel({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="lp-card p-5 flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[15px] font-semibold text-ink m-0">Latency percentiles</h2>
+                <h2 className="text-[15px] font-semibold text-ink m-0">Response time breakdown</h2>
                 <span className="text-xs font-mono text-ink-3 tabular-nums">
                   {percentiles ? `${percentiles.sample_count} samples` : "N/A"}
                 </span>
               </div>
               <div className="lp-stat-strip">
                 <div className="lp-stat-cell">
-                  <span className="text-xs text-ink-3">p50</span>
+                  <span className="text-xs text-ink-3">Typical (p50)</span>
                   <data
                     className="text-lg font-semibold font-mono text-ink tabular-nums"
                     data-selectable="true"
@@ -143,7 +143,7 @@ export function ForensicPanel({
                   </data>
                 </div>
                 <div className="lp-stat-cell">
-                  <span className="text-xs text-ink-3">p95</span>
+                  <span className="text-xs text-ink-3">Slow spikes (p95)</span>
                   <data
                     className="text-lg font-semibold font-mono text-ink tabular-nums"
                     data-selectable="true"
@@ -152,7 +152,7 @@ export function ForensicPanel({
                   </data>
                 </div>
                 <div className="lp-stat-cell">
-                  <span className="text-xs text-ink-3">p99</span>
+                  <span className="text-xs text-ink-3">Worst 1% (p99)</span>
                   <data
                     className="text-lg font-semibold font-mono text-ink tabular-nums"
                     data-selectable="true"
@@ -167,7 +167,7 @@ export function ForensicPanel({
               </div>
               {snapshot && snapshot.anycast_results.length > 0 && (
                 <div className="border-t border-border pt-3 flex flex-col gap-2">
-                  <span className="text-xs font-medium text-ink-2">Anycast quorum</span>
+                  <span className="text-xs font-medium text-ink-2">Global reference servers</span>
                   <div className="lp-quorum-grid">
                     {snapshot.anycast_results.map((res) => {
                       const ok = res.reachable && res.rtt_ms !== null;
@@ -193,11 +193,11 @@ export function ForensicPanel({
 
             <div className="lp-card p-5 flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[15px] font-semibold text-ink m-0">DNS resolver diff</h2>
+                <h2 className="text-[15px] font-semibold text-ink m-0">Website lookup speed (DNS)</h2>
               </div>
               <div className="lp-stat-strip">
                 <div className="lp-stat-cell">
-                  <span className="text-xs text-ink-3">System DNS</span>
+                  <span className="text-xs text-ink-3">Your System DNS</span>
                   <data
                     className="text-lg font-semibold font-mono text-ink tabular-nums"
                     data-selectable="true"
@@ -206,7 +206,7 @@ export function ForensicPanel({
                   </data>
                 </div>
                 <div className="lp-stat-cell">
-                  <span className="text-xs text-ink-3">Direct DNS</span>
+                  <span className="text-xs text-ink-3">Direct Benchmark</span>
                   <data
                     className="text-lg font-semibold font-mono text-ink tabular-nums"
                     data-selectable="true"
@@ -217,7 +217,7 @@ export function ForensicPanel({
                   </data>
                 </div>
                 <div className="lp-stat-cell">
-                  <span className="text-xs text-ink-3">Delta</span>
+                  <span className="text-xs text-ink-3">Difference</span>
                   <data
                     className="text-lg font-semibold font-mono text-ink tabular-nums"
                     data-selectable="true"
@@ -241,11 +241,16 @@ export function ForensicPanel({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-col gap-1">
                 <h2 className="text-[15px] font-semibold text-ink m-0 flex items-center gap-2">
-                  <ShieldIcon size={18} />
-                  <span>Tamper-evident ledger</span>
+                  <span className="lp-icon-bubble">
+                    <ShieldIcon size={17} />
+                  </span>
+                  <span>Tamper-proof evidence chain</span>
                 </h2>
+                <p className="text-xs text-ink-2 m-0">
+                  Every recorded outage is hash-chained locally so exported ISP reports can be verified offline.
+                </p>
                 <p
-                  className="text-xs text-ink-2 m-0 font-mono tabular-nums"
+                  className="text-xs text-ink-3 m-0 font-mono tabular-nums"
                   data-selectable="true"
                 >
                   {verify
@@ -364,11 +369,18 @@ export function ForensicPanel({
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[15px] font-semibold text-ink m-0 flex items-center gap-2">
-              <ServerIcon size={18} />
-              <span>Node connection</span>
+              <span className="lp-icon-bubble">
+                <ServerIcon size={17} />
+              </span>
+              <span>Choose what to monitor</span>
             </h2>
             <span className="text-xs text-ink-3">Active: {nodeConfig.label}</span>
           </div>
+
+          <p className="text-xs text-ink-2 m-0 leading-relaxed">
+            Monitor this computer directly, attach to a 24/7 Lineproof server on your home network,
+            or switch to Sample Data to see how ISP faults look.
+          </p>
 
           <div className="lp-segmented w-fit" role="group" aria-label="Node source">
             <button

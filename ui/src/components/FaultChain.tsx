@@ -24,15 +24,28 @@ const CHAIN_ORDER: ChainNodeId[] = ["device", "router", "isp_line", "internet", 
 function nodeIcon(id: ChainNodeId) {
   switch (id) {
     case "device":
-      return <DeviceIcon size={16} />;
+      return <DeviceIcon size={17} />;
     case "router":
-      return <RouterIcon size={16} />;
+      return <RouterIcon size={17} />;
     case "isp_line":
-      return <IspLineIcon size={16} />;
+      return <IspLineIcon size={17} />;
     case "internet":
-      return <InternetIcon size={16} />;
+      return <InternetIcon size={17} />;
     case "dns":
-      return <DnsIcon size={16} />;
+      return <DnsIcon size={17} />;
+  }
+}
+
+function bubbleClass(status: ChainNodeStatus): string {
+  switch (status) {
+    case "healthy":
+      return "lp-step-bubble lp-step-bubble-ok";
+    case "degraded":
+      return "lp-step-bubble lp-step-bubble-warn";
+    case "down":
+      return "lp-step-bubble lp-step-bubble-down";
+    case "unknown":
+      return "lp-step-bubble";
   }
 }
 
@@ -46,19 +59,6 @@ function statusTextClass(status: ChainNodeStatus): string {
       return "lp-status-inline lp-status-danger";
     case "unknown":
       return "lp-status-inline lp-status-muted";
-  }
-}
-
-function dotClass(status: ChainNodeStatus): string {
-  switch (status) {
-    case "healthy":
-      return "lp-spine-dot";
-    case "degraded":
-      return "lp-spine-dot lp-spine-dot-degraded";
-    case "down":
-      return "lp-spine-dot lp-spine-dot-down";
-    case "unknown":
-      return "lp-spine-dot lp-spine-dot-unknown";
   }
 }
 
@@ -112,54 +112,64 @@ function orderChainNodes(nodes: ChainNode[]): ChainNode[] {
       status: "unknown",
       endpoint: null,
       rtt_ms: null,
-      detail: "awaiting probe",
+      detail: "waiting for check",
     };
   });
+}
+
+function friendlyEndpoint(node: ChainNode): string | null {
+  if (!node.endpoint) {
+    return null;
+  }
+  if (node.endpoint.toLowerCase() === "anycast quorum") {
+    return "Global servers";
+  }
+  return node.endpoint;
 }
 
 function explainLayer(node: ChainNode, routerHealthy: boolean): { role: string; advice: string } {
   switch (node.id) {
     case "device":
       return {
-        role: "Your computer's local Wi-Fi or Ethernet network adapter.",
+        role: "Step 1: Your computer's Wi-Fi card or Ethernet port.",
         advice:
           node.status === "healthy"
-            ? "Adapter link is active and sending traffic normally."
-            : "Check your Wi-Fi connection, Ethernet cable, or airplane mode.",
+            ? "Your device's network adapter is connected and sending data normally."
+            : "Check your Wi-Fi toggle, Ethernet cable, or airplane mode.",
       };
     case "router":
       return {
-        role: "Your home gateway router between this device and your ISP.",
+        role: "Step 2: Your home Wi-Fi router or gateway box.",
         advice:
           node.status === "healthy"
-            ? "Home router responds quickly with no drops. No reboot needed."
-            : "Latency or loss begins inside your local network. Move closer to Wi-Fi, test Ethernet, or restart your router.",
+            ? "Your home router answers fast with zero drops. You do not need to reboot it."
+            : "The slowdown starts inside your home. Move closer to Wi-Fi, try Ethernet, or restart your router.",
       };
     case "isp_line":
       return {
-        role: "The first ISP network hop outside your home modem/ONT.",
+        role: "Step 3: The first ISP equipment outside your home modem.",
         advice:
           node.status === "healthy"
-            ? "ISP access hop is passing probes cleanly."
+            ? "Your ISP's entry line is passing traffic cleanly."
             : routerHealthy
-              ? "Your home router is healthy while the ISP hop is failing. Use Export proof to report an ISP line fault."
-              : "Both router and ISP hop show trouble; stabilize the local router first.",
+              ? "Your home router is healthy while your ISP line is failing. Click Export ISP report to save proof."
+              : "Both your router and ISP line show trouble. Check your home router first.",
       };
     case "internet":
       return {
-        role: "Multi-provider Anycast quorum (1.1.1.1, 8.8.8.8, 9.9.9.9) measuring real global reachability.",
+        role: "Step 4: Independent global servers (1.1.1.1, 8.8.8.8, 9.9.9.9) tested together.",
         advice:
           node.status === "healthy"
-            ? "Global Anycast endpoints respond consistently."
-            : "Upstream transit or your ISP backbone is dropping or delaying packets.",
+            ? "Major internet routes are responding quickly."
+            : "Your ISP's wider network is delaying or dropping traffic.",
       };
     case "dns":
       return {
-        role: "Translates site names into IP addresses, comparing your system DNS against a direct resolver.",
+        role: "Step 5: Website lookup (DNS), which turns names like google.com into addresses.",
         advice:
           node.status === "healthy"
-            ? "System DNS matches direct resolver speed."
-            : "Your ISP or router DNS is slow. Switching DNS to 1.1.1.1 or 9.9.9.9 often fixes slow page starts.",
+            ? "Website name lookups are fast."
+            : "Your ISP's DNS is slow, making pages hang before loading. Switching DNS to 1.1.1.1 or 9.9.9.9 helps.",
       };
   }
 }
@@ -172,7 +182,7 @@ export interface FaultChainProps {
   onUseFixture?: () => void;
 }
 
-/** Crisp white 5-layer connection path list with clickable plain-English explainability per layer. */
+/** Crisp white 5-step connection path with bubbly circular icons and clickable plain-English guidance. */
 export function FaultChain({
   snapshot,
   showVerdict = true,
@@ -188,15 +198,15 @@ export function FaultChain({
         <div className="flex flex-col gap-2">
           <span className="lp-status-inline lp-status-danger">
             <XCircleIcon size={15} />
-            <span>{offlineError ? "Node unreachable" : "Waiting for data"}</span>
+            <span>{offlineError ? "Monitor unreachable" : "Starting up"}</span>
           </span>
           <h1 className="text-xl font-semibold leading-snug text-ink m-0">
-            {offlineError ?? "Connecting to Lineproof probe daemon."}
+            {offlineError ?? "Connecting to Lineproof monitor."}
           </h1>
           <p className="text-sm text-ink-2 m-0 leading-relaxed">
             {offlineError
-              ? "Start lineproofd on this machine, switch to a remote node in Nodes, or preview sample data."
-              : "The first unprivileged probe sample will appear automatically."}
+              ? "Start lineproofd on this computer, connect to another machine in Devices, or explore Sample Data."
+              : "Your first live connection check will appear in a second."}
           </p>
         </div>
         {(onRetry || onUseFixture) && (
@@ -219,15 +229,11 @@ export function FaultChain({
   }
 
   const orderedNodes = orderChainNodes(snapshot.chain);
-  const linkMeta = snapshot.node.interface_name
-    ? `${snapshot.node.interface_name} · ${snapshot.node.link_type}`
-    : snapshot.node.link_type !== "unknown"
-      ? snapshot.node.link_type
-      : null;
+  const firstFaultId = orderedNodes.find((n) => n.status === "down" || n.status === "degraded")?.id ?? null;
 
   return (
     <section
-      className="lp-card p-4 sm:p-5 flex flex-col gap-3"
+      className="lp-card p-4 sm:p-5 flex flex-col gap-2.5"
       aria-label="Fault verdict and connection path"
     >
       {showVerdict ? (
@@ -259,20 +265,18 @@ export function FaultChain({
           </h1>
         </div>
       ) : (
-        <div className="flex items-center justify-between gap-2 min-h-[24px]">
-          <h2 className="text-[15px] font-semibold text-ink m-0">Connection path</h2>
-          {linkMeta && (
-            <span className="text-xs font-mono text-ink-3 truncate" data-selectable="true">
-              {linkMeta}
-            </span>
-          )}
+        <div className="flex items-baseline justify-between gap-2 min-h-[24px]">
+          <h2 className="text-[15px] font-semibold text-ink m-0">5-step connection path</h2>
+          <span className="text-xs text-ink-3">Click any step for help</span>
         </div>
       )}
 
       <ol className="lp-path-list" aria-label="Connection path">
-        {orderedNodes.map((node) => {
+        {orderedNodes.map((node, index) => {
           const isExpanded = expandedId === node.id;
           const explanation = explainLayer(node, snapshot.router_healthy);
+          const endpointText = friendlyEndpoint(node);
+          const isCulprit = firstFaultId === node.id;
           const rowClass =
             node.status === "down"
               ? "lp-path-row lp-path-row-down"
@@ -281,22 +285,31 @@ export function FaultChain({
                 : "lp-path-row";
           return (
             <li key={node.id} data-node-id={node.id} className={rowClass}>
+              {index < orderedNodes.length - 1 && (
+                <span className="lp-step-connector" aria-hidden="true" />
+              )}
               <button
                 type="button"
                 className="lp-path-trigger"
                 aria-expanded={isExpanded}
                 onClick={() => setExpandedId((prev) => (prev === node.id ? null : node.id))}
               >
-                <span className={dotClass(node.status)} aria-hidden="true" />
+                <span className={bubbleClass(node.status)} aria-hidden="true">
+                  {nodeIcon(node.id)}
+                </span>
                 <div className="flex flex-col gap-0.5 min-w-0">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-ink-2 shrink-0">{nodeIcon(node.id)}</span>
                     <span className="text-sm font-semibold text-ink truncate">{node.label}</span>
+                    {isCulprit && (
+                      <span className="text-[11px] font-semibold text-danger shrink-0">
+                        Starts here
+                      </span>
+                    )}
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink-2 min-w-0">
-                    {node.endpoint && (
-                      <span className="font-mono text-ink-3 truncate" data-selectable="true">
-                        {node.endpoint}
+                  <div className="flex items-center gap-x-2 text-xs text-ink-2 min-w-0">
+                    {endpointText && (
+                      <span className="font-mono text-ink-3 shrink-0" data-selectable="true">
+                        {endpointText}
                       </span>
                     )}
                     <span className="truncate">{node.detail}</span>

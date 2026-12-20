@@ -16,18 +16,19 @@ const ACTIVITIES: { key: ActivityKey; label: string }[] = [
 function activityIcon(key: ActivityKey) {
   switch (key) {
     case "video_calls":
-      return <VideoIcon size={16} />;
+      return <VideoIcon size={17} />;
     case "gaming":
-      return <GamepadIcon size={16} />;
+      return <GamepadIcon size={17} />;
     case "streaming":
-      return <PlayIcon size={16} />;
+      return <PlayIcon size={17} />;
     case "browsing":
-      return <GlobeIcon size={16} />;
+      return <GlobeIcon size={17} />;
   }
 }
 
 function gradeMeta(grade: ReadinessGrade): {
   textClass: string;
+  bubbleClass: string;
   tickClass: string;
   filledTicks: number;
   score: number;
@@ -36,6 +37,7 @@ function gradeMeta(grade: ReadinessGrade): {
     case "smooth":
       return {
         textClass: "lp-status-ok",
+        bubbleClass: "lp-icon-bubble",
         tickClass: "lp-tick lp-tick-emerald",
         filledTicks: TOTAL_TICKS,
         score: 100,
@@ -43,6 +45,7 @@ function gradeMeta(grade: ReadinessGrade): {
     case "risky":
       return {
         textClass: "lp-status-warn",
+        bubbleClass: "lp-icon-bubble lp-icon-bubble-warn",
         tickClass: "lp-tick lp-tick-warn",
         filledTicks: 9,
         score: 55,
@@ -50,6 +53,7 @@ function gradeMeta(grade: ReadinessGrade): {
     case "disrupted":
       return {
         textClass: "lp-status-danger",
+        bubbleClass: "lp-icon-bubble lp-icon-bubble-danger",
         tickClass: "lp-tick lp-tick-danger",
         filledTicks: 3,
         score: 18,
@@ -72,17 +76,17 @@ function reasonForDegradedActivity(
     return "Local link or upstream path is down.";
   }
   if (faultDomain === "router") {
-    return "Router latency or drops detected.";
+    return "Home router lag or drops detected.";
   }
   if (faultDomain === "isp_access") {
     return grade === "disrupted"
-      ? `ISP hop drops (${lossPct.toFixed(1)}% loss).`
-      : "ISP hop instability may stall bursts.";
+      ? `ISP line drops (${lossPct.toFixed(1)}% lost).`
+      : "ISP instability may freeze calls or games.";
   }
   if (faultDomain === "dns_resolver" && key === "browsing") {
     return dnsDeltaMs !== null
-      ? `System DNS trails by ${dnsDeltaMs.toFixed(1)} ms.`
-      : "System DNS resolver failing.";
+      ? `Website lookup trails by ${dnsDeltaMs.toFixed(1)} ms.`
+      : "Website lookup (DNS) is failing.";
   }
   if (lossPct > 0) {
     return `${lossPct.toFixed(1)}% packet loss.`;
@@ -97,7 +101,7 @@ export interface ActivityReadinessProps {
   snapshot: SnapshotResponse;
 }
 
-/** Renders 4 everyday activity readiness tiles with Phosphor icons and slim 16-tick meters. */
+/** Renders 4 everyday activity readiness tiles with bubbly circular icons and slim 16-tick meters. */
 export function ActivityReadiness({ snapshot }: ActivityReadinessProps) {
   return (
     <section aria-label="Activity readiness" className="lp-readiness-grid">
@@ -115,8 +119,8 @@ export function ActivityReadiness({ snapshot }: ActivityReadinessProps) {
         return (
           <article key={key} aria-label={label} className="lp-card lp-readiness-card">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-sm font-medium text-ink">
-                <span className="text-ink-2">{activityIcon(key)}</span>
+              <span className="inline-flex items-center gap-2.5 text-sm font-medium text-ink">
+                <span className={meta.bubbleClass}>{activityIcon(key)}</span>
                 <span>{label}</span>
               </span>
               <span className={`text-xs font-semibold ${meta.textClass}`}>

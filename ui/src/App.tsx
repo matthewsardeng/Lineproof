@@ -24,12 +24,14 @@ import { ActivityReadiness } from "./components/ActivityReadiness";
 import { Seismograph } from "./components/Seismograph";
 import { LagMarkerSheet } from "./components/LagMarkerSheet";
 import { DossierSheet } from "./components/DossierSheet";
+import { HowItWorksSheet } from "./components/HowItWorksSheet";
 import { ForensicPanel } from "./components/ForensicPanel";
 import {
   ActivityIcon,
   AlertTriangleIcon,
   CheckCircleIcon,
   DocumentIcon,
+  HelpIcon,
   LineproofMark,
   OverviewIcon,
   PinIcon,
@@ -70,7 +72,7 @@ function railConnectionStatus(state: StreamConnectionState, mode: NodeConfig["mo
       return {
         className: "lp-status-inline lp-dark-ok",
         icon: <CheckCircleIcon size={14} />,
-        label: "Live",
+        label: "Monitoring live",
       };
     case "connecting":
     case "reconnecting":
@@ -116,14 +118,35 @@ function verdictVisual(domain: FaultDomain) {
   };
 }
 
+function verdictActionHint(domain: FaultDomain, routerHealthy: boolean): string {
+  switch (domain) {
+    case "healthy":
+      return "Checking Wi-Fi and ISP every few seconds. If your call or game freezes, click I felt a lag to bookmark it.";
+    case "isp_access":
+      return routerHealthy
+        ? "Your home Wi-Fi/router is fine; the drop starts at your ISP. Click Export ISP report to save proof."
+        : "ISP entry line is dropping traffic. Check your home router first, then export an ISP report.";
+    case "router":
+      return "Slowdown starts inside your home network. Move closer to Wi-Fi, try Ethernet, or restart your router.";
+    case "local_link":
+      return "This device's Wi-Fi or Ethernet link is disconnected or unstable. Check your cable or Wi-Fi connection.";
+    case "dns_resolver":
+      return "Your line is fine, but website lookups are slow. Switching DNS to 1.1.1.1 or 9.9.9.9 usually fixes it.";
+    case "upstream_backbone":
+      return "Your home router is healthy, but upstream internet routes are lagging. Bookmark lag spikes if needed.";
+    case "total_offline":
+      return "No response from router or ISP. Check modem power, and export an ISP report once back online.";
+  }
+}
+
 function viewTitle(mode: ViewMode): string {
   switch (mode) {
     case "overview":
       return "Overview";
     case "forensic":
-      return "Forensic";
+      return "Logs & Proof";
     case "nodes":
-      return "Nodes";
+      return "Devices";
   }
 }
 
@@ -142,10 +165,12 @@ export default function App() {
   const [connectionState, setConnectionState] = useState<StreamConnectionState>("connecting");
   const [offlineError, setOfflineError] = useState<string | null>(null);
 
+  const [guideOpen, setGuideOpen] = useState(false);
   const [lagSheetOpen, setLagSheetOpen] = useState(false);
   const [dossierSheetOpen, setDossierSheetOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  const guideTriggerRef = useRef<HTMLButtonElement>(null);
   const lagTriggerRef = useRef<HTMLButtonElement>(null);
   const dossierTriggerRef = useRef<HTMLButtonElement>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -206,11 +231,11 @@ export default function App() {
         if (err instanceof ApiClientError && err.status === 401) {
           setConnectionState("unauthorized");
           setOfflineError(
-            `Authorization failed for ${target}. Check the LAN Bearer token in Nodes.`,
+            `Authorization failed for ${target}. Check the LAN Bearer token in Devices.`,
           );
         } else {
           setConnectionState("offline");
-          setOfflineError(`Could not reach Lineproof node at ${target}.`);
+          setOfflineError(`Could not reach Lineproof monitor at ${target}.`);
         }
       }
     };
@@ -274,7 +299,7 @@ export default function App() {
       setOfflineError(null);
       setConnectionState("connecting");
       setNodeConfig(nextConfig);
-      showToast(`Connected target switched to ${nextConfig.label}.`);
+      showToast(`Monitor switched to ${nextConfig.label}.`);
     },
     [showToast],
   );
@@ -294,7 +319,7 @@ export default function App() {
       setSnapshot(res.snapshot);
       const nextTimeline = await client.getTimeline(windowRange);
       setTimeline(nextTimeline);
-      showToast("Lag moment bookmarked.");
+      showToast("Lag moment bookmarked on the graph.");
     },
     [client, windowRange, showToast],
   );
@@ -309,9 +334,9 @@ export default function App() {
     try {
       const result = await client.verifyLedger();
       setVerify(result);
-      showToast(result.valid ? "Ledger integrity verified." : "Ledger integrity check failed.");
+      showToast(result.valid ? "Evidence chain verified." : "Evidence chain check failed.");
     } catch {
-      showToast("Could not verify ledger right now.");
+      showToast("Could not verify evidence chain right now.");
     } finally {
       setVerifying(false);
     }
@@ -334,7 +359,7 @@ export default function App() {
       <aside className="lp-rail" aria-label="Primary sidebar">
         <div className="lp-rail-top">
           <div className="flex items-center gap-2.5 min-w-0">
-            <LineproofMark size={28} />
+            <LineproofMark size={30} />
             <div className="flex flex-col leading-tight min-w-0">
               <span className="text-[15px] font-semibold tracking-tight text-white truncate">
                 Lineproof
@@ -372,7 +397,7 @@ export default function App() {
             onClick={() => setViewMode("forensic")}
           >
             <ActivityIcon size={18} />
-            <span>Forensic</span>
+            <span>Logs & Proof</span>
           </button>
           <button
             type="button"
@@ -381,7 +406,7 @@ export default function App() {
             onClick={() => setViewMode("nodes")}
           >
             <ServerIcon size={18} />
-            <span>Nodes</span>
+            <span>Devices</span>
           </button>
         </nav>
 
@@ -410,13 +435,24 @@ export default function App() {
 
             <div className="lp-topbar-actions flex items-center gap-2">
               <button
+                ref={guideTriggerRef}
+                type="button"
+                className="lp-btn lp-btn-guide pressable"
+                onClick={() => setGuideOpen(true)}
+                title="Learn how to read Lineproof and what each button does"
+              >
+                <HelpIcon size={16} />
+                <span>Guide</span>
+              </button>
+              <button
                 ref={lagTriggerRef}
                 type="button"
                 className="lp-btn pressable"
                 onClick={() => setLagSheetOpen(true)}
                 disabled={!snapshot}
+                title="Bookmark this exact second on the graph when your connection freezes"
               >
-                <PinIcon size={15} />
+                <PinIcon size={16} />
                 <span>I felt a lag</span>
               </button>
               <button
@@ -425,9 +461,10 @@ export default function App() {
                 className="lp-btn lp-btn-primary pressable"
                 onClick={() => setDossierSheetOpen(true)}
                 disabled={!snapshot}
+                title="Download a tamper-proof PDF, CSV, and support script for your ISP"
               >
-                <DocumentIcon size={15} />
-                <span>Export proof</span>
+                <DocumentIcon size={16} />
+                <span>Export ISP report</span>
               </button>
             </div>
           </div>
@@ -447,14 +484,19 @@ export default function App() {
           {viewMode === "overview" && snapshot && verdict && (
             <>
               <section className={verdict.barClass} aria-label="Connection verdict">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-                  <span className={verdict.statusClass}>
-                    {verdict.icon}
-                    <span>{formatFaultDomain(snapshot.fault_domain)}</span>
-                  </span>
-                  <h1 className="text-[16px] font-semibold text-ink m-0 leading-snug">
-                    {snapshot.verdict_text}
-                  </h1>
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+                    <span className={verdict.statusClass}>
+                      {verdict.icon}
+                      <span>{formatFaultDomain(snapshot.fault_domain)}</span>
+                    </span>
+                    <h1 className="text-[15px] font-semibold text-ink m-0 leading-snug">
+                      {snapshot.verdict_text}
+                    </h1>
+                  </div>
+                  <p className="text-xs text-ink-2 m-0 leading-snug">
+                    {verdictActionHint(snapshot.fault_domain, snapshot.router_healthy)}
+                  </p>
                 </div>
                 {snapshot.fault_domain !== "healthy" && (
                   <span
@@ -527,6 +569,12 @@ export default function App() {
           )}
         </main>
       </div>
+
+      <HowItWorksSheet
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        triggerRef={guideTriggerRef}
+      />
 
       <LagMarkerSheet
         open={lagSheetOpen}

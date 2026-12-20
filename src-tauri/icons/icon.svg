@@ -1,13 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" fill="none">
-  <rect x="24" y="24" width="464" height="464" rx="112" fill="#111211"/>
-  <rect x="24" y="24" width="464" height="464" rx="112" stroke="#262827" stroke-width="6"/>
-  <path
-    d="M96 300 H174 L224 188 L284 352 L334 252 H416"
-    stroke="#ffffff"
-    stroke-width="34"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  />
-  <circle cx="224" cy="188" r="42" fill="#111211"/>
-  <circle cx="224" cy="188" r="28" fill="#4ade80"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Lineproof">
+  <circle cx="256" cy="256" r="244" fill="#111211" stroke="#262827" stroke-width="10"/>
+  <path d="M98 292 C150 292 164 176 220 176 C276 176 280 336 336 336 C372 336 386 268 414 268" fill="none" stroke="#ffffff" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="220" cy="176" r="56" fill="#111211"/>
+  <circle cx="220" cy="176" r="39" fill="#4ade80"/>
+  <circle cx="206" cy="162" r="10" fill="#ffffff"/>
 </svg>

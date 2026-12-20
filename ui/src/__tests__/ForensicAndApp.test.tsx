@@ -223,10 +223,33 @@ describe("Seismograph", () => {
     expect(paths.length).toBeGreaterThanOrEqual(4);
     expect(paths.some((p) => (p.getAttribute("d") ?? "").includes("C"))).toBe(true);
   });
+
+  it("toggles series visibility via plain-English legend buttons without turning off all series", async () => {
+    const user = userEvent.setup();
+    render(
+      <Seismograph timeline={POPULATED_TIMELINE} windowRange="24h" onWindowChange={vi.fn()} />,
+    );
+
+    const internetBtn = screen.getByRole("button", { name: /^internet$/i });
+    const ispBtn = screen.getByRole("button", { name: /^isp$/i });
+    const routerBtn = screen.getByRole("button", { name: /^router$/i });
+
+    expect(internetBtn).toHaveAttribute("aria-pressed", "true");
+    expect(ispBtn).toHaveAttribute("aria-pressed", "true");
+    expect(routerBtn).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(ispBtn);
+    await user.click(routerBtn);
+    expect(ispBtn).toHaveAttribute("aria-pressed", "false");
+    expect(routerBtn).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(internetBtn);
+    expect(internetBtn).toHaveAttribute("aria-pressed", "true");
+  });
 });
 
-describe("App shell, ForensicPanel, and light-mode lock", () => {
-  it("locks light mode, switches between Overview, Forensic, and Nodes, and persists remote node config", async () => {
+describe("App shell, Logs & Proof, Guide, and light-mode lock", () => {
+  it("locks light mode, opens Guide, switches between Overview, Logs & Proof, and Devices, and persists remote node config", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem(
       NODE_CONFIG_STORAGE_KEY,
@@ -252,7 +275,11 @@ describe("App shell, ForensicPanel, and light-mode lock", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: /key connection metrics/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /^forensic$/i }));
+    await user.click(screen.getByRole("button", { name: /^guide$/i }));
+    expect(screen.getByText(/how lineproof works/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /got it/i }));
+
+    await user.click(screen.getByRole("button", { name: /^logs & proof$/i }));
 
     const forensicRegion = screen.getByRole("region", { name: /forensic diagnostics/i });
     expect(within(forensicRegion).getByText("20.5 ms")).toBeInTheDocument();
@@ -267,7 +294,7 @@ describe("App shell, ForensicPanel, and light-mode lock", () => {
     expect(within(forensicRegion).getByText("9.9.9.9:443")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /skip to main content/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /^nodes$/i }));
+    await user.click(screen.getByRole("button", { name: /^devices$/i }));
     const nodesRegion = screen.getByRole("region", { name: /node connection settings/i });
     await user.click(within(nodesRegion).getByRole("button", { name: /remote node/i }));
     const urlInput = within(nodesRegion).getByLabelText(/node url/i);

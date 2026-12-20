@@ -583,8 +583,9 @@ async function main() {
       console.log(`OK WCAG keyboard open/Escape focus return: "${buttonText}"`);
     }
 
+    await verifyDialogKeyboard("Guide");
     await verifyDialogKeyboard("I felt a lag");
-    await verifyDialogKeyboard("Export proof");
+    await verifyDialogKeyboard("Export ISP report");
 
     // Interactive chart window switch and keyboard sample inspection journey.
     await evalValue(`Array.from(document.querySelectorAll('[aria-label="Timeline window"] button')).find((b) => b.textContent.trim() === "1h")?.click()`);
@@ -608,6 +609,17 @@ async function main() {
     await delay(150);
     console.log("OK interactive chart window switch + ArrowRight/Escape inspection");
 
+    // Graph legend toggle check.
+    await evalValue(`Array.from(document.querySelectorAll('[aria-label="Toggle graph lines"] button')).find((b) => b.textContent.trim() === "Router")?.click()`);
+    await delay(100);
+    const routerOff = await evalValue(`Array.from(document.querySelectorAll('[aria-label="Toggle graph lines"] button')).find((b) => b.textContent.trim() === "Router")?.getAttribute("aria-pressed") === "false"`);
+    if (!routerOff) {
+      throw new Error("Graph legend Router toggle failed");
+    }
+    await evalValue(`Array.from(document.querySelectorAll('[aria-label="Toggle graph lines"] button')).find((b) => b.textContent.trim() === "Router")?.click()`);
+    await delay(100);
+    console.log("OK interactive graph legend series toggle");
+
     // Expandable connection-path explainability check.
     await evalValue(`document.querySelector('[data-node-id="router"] button')?.click()`);
     await delay(120);
@@ -619,18 +631,18 @@ async function main() {
     await delay(100);
     console.log("OK expandable connection path explainability toggle");
 
-    await evalValue(`Array.from(document.querySelectorAll("button")).find((b) => b.textContent.trim() === "Forensic").click()`);
+    await evalValue(`Array.from(document.querySelectorAll("button")).find((b) => b.textContent.trim() === "Logs & Proof").click()`);
     await delay(300);
-    const hasForensic = await evalValue(`Boolean(document.querySelector('[aria-label="Forensic diagnostics"]')) && document.body.innerText.includes("Latency percentiles") && document.body.innerText.includes("DNS resolver diff") && !document.querySelector('form[aria-label="Node switcher"]')`);
+    const hasForensic = await evalValue(`Boolean(document.querySelector('[aria-label="Forensic diagnostics"]')) && document.body.innerText.includes("Response time breakdown") && document.body.innerText.includes("Website lookup speed (DNS)") && !document.querySelector('form[aria-label="Node switcher"]')`);
     if (!hasForensic) {
-      throw new Error("Forensic panel did not render after clicking Forensic");
+      throw new Error("Logs & Proof panel did not render after clicking Logs & Proof");
     }
     await assertNoOverflowAndNoGradientSlop("desktop-forensic-1280x800");
     await evalValue(`document.querySelector('[aria-label="Forensic diagnostics"]').scrollIntoView({ block: "start" })`);
     await delay(200);
     await screenshot("ui-desktop-forensic-1280x800.png");
 
-    await evalValue(`Array.from(document.querySelectorAll("button")).find((b) => b.textContent.trim() === "Nodes").click()`);
+    await evalValue(`Array.from(document.querySelectorAll("button")).find((b) => b.textContent.trim() === "Devices").click()`);
     await delay(300);
     await assertNoOverflowAndNoGradientSlop("desktop-nodes-1280x800");
     await screenshot("ui-desktop-nodes-1280x800.png");

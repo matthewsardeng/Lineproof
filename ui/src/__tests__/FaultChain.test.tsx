@@ -112,7 +112,7 @@ describe("FaultChain", () => {
     expect(ispButton).toHaveAttribute("aria-expanded", "false");
     await user.click(ispButton);
     expect(ispButton).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText(/use export proof to report an isp line fault/i)).toBeInTheDocument();
+    expect(screen.getByText(/click export isp report to save proof/i)).toBeInTheDocument();
   });
 
   it("renders offline state with retry and sample data actions", async () => {

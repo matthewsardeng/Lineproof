@@ -23,7 +23,7 @@ function renderTicks(filled: number, filledClass: string, emptyClass: string) {
   ));
 }
 
-/** 4-card KPI strip: 1 jet-black hero latency tile + 3 white vertical-tick telemetry cards. */
+/** 4-card plain-English KPI strip: jet-black Internet Ping hero + 3 white vertical-tick cards. */
 export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
   const anycastMs = snapshot.anycast_ms;
   const jitterMs = snapshot.anycast_jitter_ms;
@@ -40,14 +40,14 @@ export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
       ? { label: "Offline", ticks: 2, cls: "lp-tick-danger-bright", textCls: "lp-dark-danger" }
       : anycastMs <= 40
         ? {
-            label: "Optimal",
+            label: "Fast",
             ticks: clampTicks(1 - Math.min(anycastMs, 100) / 140),
             cls: "lp-tick-emerald-bright",
             textCls: "lp-dark-ok",
           }
         : anycastMs <= 90
           ? {
-              label: "Elevated",
+              label: "Slow",
               ticks: clampTicks(0.55),
               cls: "lp-tick-warn-bright",
               textCls: "lp-dark-warn",
@@ -61,7 +61,7 @@ export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
 
   const jitterHealth =
     jitterMs === null
-      ? { label: "Pending", ticks: 2, cls: "lp-tick-warn", textCls: "lp-status-muted" }
+      ? { label: "Measuring", ticks: 2, cls: "lp-tick-warn", textCls: "lp-status-muted" }
       : jitterMs <= 8
         ? {
             label: "Steady",
@@ -73,23 +73,24 @@ export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
           ? { label: "Uneven", ticks: 11, cls: "lp-tick-warn", textCls: "lp-status-warn" }
           : { label: "Spiky", ticks: 5, cls: "lp-tick-danger", textCls: "lp-status-danger" };
 
+  const dropLabel = lossPct === 0 ? "No drops" : `${lossPct.toFixed(1)}% dropped`;
   const uptimeHealth =
     uptimePct >= 99.5 && lossPct === 0
       ? {
-          label: `${lossPct.toFixed(1)}% loss`,
+          label: dropLabel,
           ticks: clampTicks(uptimePct / 100),
           cls: "lp-tick-emerald",
           textCls: "lp-status-ok",
         }
       : uptimePct >= 97
         ? {
-            label: `${lossPct.toFixed(1)}% loss`,
+            label: dropLabel,
             ticks: clampTicks((uptimePct - 90) / 10),
             cls: "lp-tick-warn",
             textCls: "lp-status-warn",
           }
         : {
-            label: `${lossPct.toFixed(1)}% loss`,
+            label: dropLabel,
             ticks: 5,
             cls: "lp-tick-danger",
             textCls: "lp-status-danger",
@@ -110,7 +111,7 @@ export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
           textCls: "lp-status-warn",
         }
       : {
-          label: snapshot.router_healthy ? "Router ok" : "Router issue",
+          label: snapshot.router_healthy ? "Home & ISP ok" : "Router issue",
           ticks: TOTAL_TICKS,
           cls: "lp-tick-emerald",
           textCls: "lp-status-ok",
@@ -118,21 +119,21 @@ export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
 
   return (
     <section className="lp-kpi-grid" aria-label="Key connection metrics">
-      <article className="lp-card-dark lp-kpi-card" aria-label="Anycast latency">
+      <article className="lp-card-dark lp-kpi-card" aria-label="Internet ping">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-stage-muted">Anycast Latency</span>
+          <span className="text-xs font-medium text-stage-muted">Internet Ping</span>
           <span className="lp-icon-tile-dark">
-            <GaugeIcon size={17} />
+            <GaugeIcon size={18} />
           </span>
         </div>
         <div className="flex items-baseline justify-between gap-2">
           <data
-            className="text-[24px] font-semibold leading-none tracking-tight text-stage-ink font-mono tabular-nums"
+            className="text-[24px] font-semibold leading-none tracking-tight text-stage-ink font-mono tabular-nums whitespace-nowrap"
             data-selectable="true"
           >
             {formatMs(anycastMs)}
           </data>
-          <span className={`text-xs font-semibold ${latencyHealth.textCls}`}>
+          <span className={`text-xs font-semibold truncate ${latencyHealth.textCls}`}>
             {latencyHealth.label}
           </span>
         </div>
@@ -141,11 +142,11 @@ export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
         </div>
       </article>
 
-      <article className="lp-card lp-kpi-card" aria-label="Jitter">
+      <article className="lp-card lp-kpi-card" aria-label="Stability and jitter">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-ink-2">Jitter</span>
+          <span className="text-xs font-medium text-ink-2">Stability (Jitter)</span>
           <span className="lp-icon-tile">
-            <ActivityIcon size={17} />
+            <ActivityIcon size={18} />
           </span>
         </div>
         <div className="flex items-baseline justify-between gap-2">
@@ -164,11 +165,11 @@ export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
         </div>
       </article>
 
-      <article className="lp-card lp-kpi-card" aria-label="Uptime">
+      <article className="lp-card lp-kpi-card" aria-label="Connection reliability">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-ink-2">Uptime</span>
+          <span className="text-xs font-medium text-ink-2">Reliability</span>
           <span className="lp-icon-tile">
-            <TrendIcon size={17} />
+            <TrendIcon size={18} />
           </span>
         </div>
         <div className="flex items-baseline justify-between gap-2">
@@ -187,11 +188,11 @@ export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
         </div>
       </article>
 
-      <article className="lp-card lp-kpi-card" aria-label="Path health">
+      <article className="lp-card lp-kpi-card" aria-label="Connection checkpoints">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-ink-2">Path Health</span>
+          <span className="text-xs font-medium text-ink-2">Checkpoints</span>
           <span className="lp-icon-tile">
-            <PathIcon size={17} />
+            <PathIcon size={18} />
           </span>
         </div>
         <div className="flex items-baseline justify-between gap-2">

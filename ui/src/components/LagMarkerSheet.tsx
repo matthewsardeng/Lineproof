@@ -112,9 +112,11 @@ export function LagMarkerSheet({
     >
       <div className="sheet-panel">
         <div className="sheet-header">
-          <h2 id={titleId} className="text-lg font-semibold text-ink m-0 flex items-center gap-2">
-            <PinIcon size={18} />
-            <span>Mark a lag moment</span>
+          <h2 id={titleId} className="text-lg font-semibold text-ink m-0 flex items-center gap-2.5">
+            <span className="lp-icon-bubble">
+              <PinIcon size={17} />
+            </span>
+            <span>Bookmark a lag moment</span>
           </h2>
           <button
             type="button"
@@ -127,7 +129,11 @@ export function LagMarkerSheet({
           </button>
         </div>
 
-        <form className="sheet-body flex flex-col gap-5" onSubmit={handleSubmit}>
+        <form className="sheet-body flex flex-col gap-4" onSubmit={handleSubmit}>
+          <p className="text-xs text-ink-2 m-0 leading-relaxed">
+            Saves a timestamped pin on your graph with Lineproof's live fault verdict so you can include
+            it in an ISP support report.
+          </p>
           <fieldset className="border-0 p-0 m-0 flex flex-col gap-2">
             <legend className="text-sm font-medium text-ink mb-2">What happened?</legend>
             <div className="flex flex-wrap gap-2">

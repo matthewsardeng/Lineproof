@@ -274,9 +274,11 @@ export function DossierSheet({
     >
       <div className="sheet-panel">
         <div className="sheet-header">
-          <h2 id={titleId} className="text-lg font-semibold text-ink m-0 flex items-center gap-2">
-            <DocumentIcon size={18} />
-            <span>Accountability dossier</span>
+          <h2 id={titleId} className="text-lg font-semibold text-ink m-0 flex items-center gap-2.5">
+            <span className="lp-icon-bubble lp-icon-bubble-dark">
+              <DocumentIcon size={17} />
+            </span>
+            <span>Export ISP report</span>
           </h2>
           <button
             type="button"
@@ -288,7 +290,11 @@ export function DossierSheet({
           </button>
         </div>
 
-        <div className="sheet-body flex flex-col gap-5">
+        <div className="sheet-body flex flex-col gap-4">
+          <p className="text-xs text-ink-2 m-0 leading-relaxed">
+            Creates an offline printable PDF, raw CSV log, and ready-to-paste support message proving
+            whether drops came from your ISP. Personal IPs are hidden when Privacy redaction is on.
+          </p>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="lp-segmented" role="group" aria-label="Dossier time window">
               {WINDOW_OPTIONS.map((option) => (

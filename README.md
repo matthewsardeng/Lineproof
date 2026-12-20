@@ -12,6 +12,14 @@
   <a href="./deploy/systemd/lineproofd.service"><img src="https://img.shields.io/badge/Systemd%20Service-44544c?style=flat&logo=linux&logoColor=white" alt="Systemd Service" /></a>
 </p>
 
+## Preview
+
+Watch the 40-second product walkthrough ([demo-preview.mp4](./assets/demo-preview.mp4)):
+
+<p align="center">
+  <video src="./assets/demo-preview.mp4" controls width="100%"></video>
+</p>
+
 ## What Lineproof does
 
 - **Pinpoints where lag starts:** Runs lightweight unprivileged probes across your link, router, ISP first hop, upstream backbone, and DNS resolver so you know whether the fault is local Wi-Fi or your provider.

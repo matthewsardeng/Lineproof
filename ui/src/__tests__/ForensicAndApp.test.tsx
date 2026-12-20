@@ -167,10 +167,66 @@ describe("Seismograph", () => {
     fireEvent.keyDown(stage, { key: "Escape" });
     expect(screen.getByText(/Latest .*42\.5 ms/)).toBeInTheDocument();
   });
+  it("frames short live sessions across the full chart width without NaN", () => {
+    const startMs = 1766148000000;
+    const shortSession: TimelineResponse = {
+      ...EMPTY_TIMELINE,
+      window: "24h",
+      start_ts_ms: startMs - 86_400_000,
+      end_ts_ms: startMs,
+      points: [
+        {
+          ts_ms: startMs - 10_000,
+          fault_domain: "healthy",
+          gateway_ms: 1.4,
+          isp_hop_ms: 4.5,
+          anycast_ms: 21.0,
+          anycast_jitter_ms: 1.2,
+          anycast_loss_pct: 0,
+          sys_dns_ms: 2.0,
+          direct_dns_ms: 8.5,
+        },
+        {
+          ts_ms: startMs - 5_000,
+          fault_domain: "healthy",
+          gateway_ms: 1.5,
+          isp_hop_ms: 5.0,
+          anycast_ms: 25.0,
+          anycast_jitter_ms: 1.8,
+          anycast_loss_pct: 0,
+          sys_dns_ms: 2.2,
+          direct_dns_ms: 8.1,
+        },
+        {
+          ts_ms: startMs,
+          fault_domain: "healthy",
+          gateway_ms: 1.2,
+          isp_hop_ms: 4.2,
+          anycast_ms: 19.5,
+          anycast_jitter_ms: 1.5,
+          anycast_loss_pct: 0,
+          sys_dns_ms: 1.9,
+          direct_dns_ms: 7.8,
+        },
+      ],
+      percentiles: { ...EMPTY_TIMELINE.percentiles, sample_count: 3 },
+    };
+
+    const { container } = render(
+      <Seismograph timeline={shortSession} windowRange="24h" onWindowChange={vi.fn()} />,
+    );
+    const svg = container.querySelector("svg[data-seismograph='true']");
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute("data-framed")).toBe("session");
+    expect(svg?.innerHTML).not.toContain("NaN");
+    const paths = Array.from(svg?.querySelectorAll("path") ?? []);
+    expect(paths.length).toBeGreaterThanOrEqual(4);
+    expect(paths.some((p) => (p.getAttribute("d") ?? "").includes("C"))).toBe(true);
+  });
 });
 
-describe("App shell, ForensicPanel, and theme persistence", () => {
-  it("switches between Calm and Forensic views, toggles theme, and persists remote node config", async () => {
+describe("App shell, ForensicPanel, and light-mode lock", () => {
+  it("locks light mode, switches between Overview, Forensic, and Nodes, and persists remote node config", async () => {
     const user = userEvent.setup();
     window.localStorage.setItem(
       NODE_CONFIG_STORAGE_KEY,
@@ -190,12 +246,11 @@ describe("App shell, ForensicPanel, and theme persistence", () => {
       ).toBeInTheDocument();
     });
 
-    const themeBtn = screen.getByRole("button", { name: /switch to (dark|light) theme/i });
-    const initialTheme = document.documentElement.dataset.theme ?? "light";
-    await user.click(themeBtn);
-    const nextTheme = initialTheme === "dark" ? "light" : "dark";
-    expect(document.documentElement.dataset.theme).toBe(nextTheme);
-    expect(window.localStorage.getItem("lineproof.theme")).toBe(nextTheme);
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(
+      screen.queryByRole("button", { name: /switch to (dark|light) theme/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /key connection metrics/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /^forensic$/i }));
 
@@ -212,16 +267,18 @@ describe("App shell, ForensicPanel, and theme persistence", () => {
     expect(within(forensicRegion).getByText("9.9.9.9:443")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /skip to main content/i })).toBeInTheDocument();
 
-    await user.click(within(forensicRegion).getByRole("button", { name: /remote node/i }));
-    const urlInput = within(forensicRegion).getByLabelText(/node url/i);
-    const tokenInput = within(forensicRegion).getByLabelText(/bearer token/i);
-    const labelInput = within(forensicRegion).getByLabelText(/node label/i);
+    await user.click(screen.getByRole("button", { name: /^nodes$/i }));
+    const nodesRegion = screen.getByRole("region", { name: /node connection settings/i });
+    await user.click(within(nodesRegion).getByRole("button", { name: /remote node/i }));
+    const urlInput = within(nodesRegion).getByLabelText(/node url/i);
+    const tokenInput = within(nodesRegion).getByLabelText(/bearer token/i);
+    const labelInput = within(nodesRegion).getByLabelText(/node label/i);
 
     fireEvent.change(labelInput, { target: { value: "ThinkPad Server" } });
     fireEvent.change(urlInput, { target: { value: "ftp://invalid.local" } });
-    await user.click(within(forensicRegion).getByRole("button", { name: /save and connect/i }));
+    await user.click(within(nodesRegion).getByRole("button", { name: /save and connect/i }));
     expect(
-      within(forensicRegion).getByText(/only http:\/\/ and https:\/\/ urls/i),
+      within(nodesRegion).getByText(/only http:\/\/ and https:\/\/ urls/i),
     ).toBeInTheDocument();
 
     fireEvent.change(urlInput, { target: { value: "http://192.168.1.40:7420/" } });
@@ -231,7 +288,7 @@ describe("App shell, ForensicPanel, and theme persistence", () => {
     expect(savedBefore).toContain("fixture");
 
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
-    await user.click(within(forensicRegion).getByRole("button", { name: /save and connect/i }));
+    await user.click(within(nodesRegion).getByRole("button", { name: /save and connect/i }));
 
     await waitFor(() => {
       const saved = JSON.parse(

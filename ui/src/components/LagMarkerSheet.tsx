@@ -112,15 +112,10 @@ export function LagMarkerSheet({
     >
       <div className="sheet-panel">
         <div className="sheet-header">
-          <div className="flex flex-col gap-1">
-            <h2 id={titleId} className="text-lg font-semibold text-ink m-0 flex items-center gap-2">
-              <PinIcon size={18} />
-              <span>Mark a lag moment</span>
-            </h2>
-            <p className="text-xs text-ink-muted m-0">
-              Bookmarks the current snapshot alongside nearby probe samples.
-            </p>
-          </div>
+          <h2 id={titleId} className="text-lg font-semibold text-ink m-0 flex items-center gap-2">
+            <PinIcon size={18} />
+            <span>Mark a lag moment</span>
+          </h2>
           <button
             type="button"
             className="lp-btn lp-btn-quiet pressable"

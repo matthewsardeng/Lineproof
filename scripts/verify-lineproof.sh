@@ -405,8 +405,19 @@ async function main() {
             smallButtons.push((btn.textContent || btn.getAttribute("aria-label") || "button").trim().slice(0, 32) + ":" + rect.height.toFixed(1));
           }
         }
-        return { scrollWidth, innerWidth, theme: document.documentElement.dataset.theme, gradients, smallButtons };
+        const badgeCount = document.querySelectorAll(".lp-badge").length;
+        const themeToggleCount = document.querySelectorAll('button[aria-label*="theme" i]').length;
+        const bodyUserSelect = getComputedStyle(document.body).userSelect || getComputedStyle(document.body).webkitUserSelect || "";
+        const svgEl = document.querySelector("svg[data-seismograph='true']");
+        const svgUserSelect = svgEl ? (getComputedStyle(svgEl).userSelect || getComputedStyle(svgEl).webkitUserSelect || "") : "none";
+        return { scrollWidth, innerWidth, scrollHeight: document.documentElement.scrollHeight, theme: document.documentElement.dataset.theme, gradients, smallButtons, badgeCount, themeToggleCount, bodyUserSelect, svgUserSelect };
       })()`);
+      if (metrics.theme !== "light") {
+        throw new Error(`${label}: expected light-mode lock, got theme=${metrics.theme}`);
+      }
+      if (metrics.themeToggleCount > 0) {
+        throw new Error(`${label}: unexpected theme toggle button present`);
+      }
       if (metrics.scrollWidth > metrics.innerWidth) {
         throw new Error(`${label}: horizontal overflow (${metrics.scrollWidth} > ${metrics.innerWidth})`);
       }
@@ -416,7 +427,13 @@ async function main() {
       if (metrics.smallButtons.length > 0) {
         throw new Error(`${label}: button(s) below 44px touch target: ${metrics.smallButtons.join(", ")}`);
       }
-      console.log(`OK ${label}: theme=${metrics.theme} width=${metrics.innerWidth} scrollWidth=${metrics.scrollWidth} gradients=0 touchTargets>=44px`);
+      if (metrics.badgeCount > 0) {
+        throw new Error(`${label}: found ${metrics.badgeCount} .lp-badge pill element(s)`);
+      }
+      if (metrics.bodyUserSelect !== "none" || metrics.svgUserSelect !== "none") {
+        throw new Error(`${label}: expected non-selectable chrome/svg (body=${metrics.bodyUserSelect}, svg=${metrics.svgUserSelect})`);
+      }
+      console.log(`OK ${label}: theme=${metrics.theme} width=${metrics.innerWidth} scrollWidth=${metrics.scrollWidth} scrollHeight=${metrics.scrollHeight} gradients=0 badges=0 userSelect=none touchTargets>=44px`);
     }
 
     await send("Runtime.enable");
@@ -444,7 +461,7 @@ async function main() {
 
     const readSampleCount = () =>
       evalValue(`(() => {
-        const m = document.body.innerText.match(/(\\d+)\\s+samples?\\s+in\\s+/i);
+        const m = document.body.innerText.match(/(\\d+)\\s+samples?\\b/i);
         return m ? Number(m[1]) : 0;
       })()`);
     const initialSamples = await readSampleCount();
@@ -459,17 +476,57 @@ async function main() {
     }
     console.log(`OK live SSE timeline append: samples ${initialSamples} -> ${liveSamples}`);
 
-    await evalValue(`document.querySelector('button[aria-label="Switch to dark theme"]').click()`);
-    await delay(300);
-    await assertNoOverflowAndNoGradientSlop("desktop-dark-1280x800");
-    await screenshot("ui-desktop-dark-1280x800.png");
+    const uxAudit = await evalValue(`(async () => {
+      await document.fonts.ready;
+      const loadedFonts = Array.from(document.fonts)
+        .filter((f) => f.status === "loaded")
+        .map((f) => f.family.replace(/^["']|["']$/g, ""));
+      const uniqueFonts = Array.from(new Set(loadedFonts));
+      const words = (document.body.innerText || "").trim().split(/\\s+/).filter(Boolean).length;
+      const parseRgb = (str) => {
+        const m = str.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/);
+        return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [255, 255, 255];
+      };
+      const luminance = ([r, g, b]) => {
+        const ch = [r, g, b].map((v) => {
+          const s = v / 255;
+          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        });
+        return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+      };
+      const contrast = (fg, bg) => {
+        const l1 = luminance(parseRgb(fg));
+        const l2 = luminance(parseRgb(bg));
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+      };
+      const h1 = document.querySelector("h1");
+      const primaryBtn = document.querySelector(".lp-btn-primary");
+      const mutedLabel = document.querySelector(".lp-card.lp-kpi-card span");
+      const darkHeroCard = document.querySelector(".lp-card-dark.lp-kpi-card");
+      const darkHeroLabel = darkHeroCard?.querySelector("span");
+      const h1Contrast = h1 ? contrast(getComputedStyle(h1).color, "rgb(255, 255, 255)") : 0;
+      const btnContrast = primaryBtn ? contrast(getComputedStyle(primaryBtn).color, getComputedStyle(primaryBtn).backgroundColor) : 0;
+      const mutedContrast = mutedLabel ? contrast(getComputedStyle(mutedLabel).color, "rgb(255, 255, 255)") : 0;
+      const darkHeroContrast = darkHeroLabel && darkHeroCard ? contrast(getComputedStyle(darkHeroLabel).color, getComputedStyle(darkHeroCard).backgroundColor) : 0;
+      return {
+        uniqueFonts,
+        words,
+        scrollHeight: document.documentElement.scrollHeight,
+        h1Contrast: Number(h1Contrast.toFixed(2)),
+        btnContrast: Number(btnContrast.toFixed(2)),
+        mutedContrast: Number(mutedContrast.toFixed(2)),
+        darkHeroContrast: Number(darkHeroContrast.toFixed(2)),
+      };
+    })()`);
+    if (uxAudit.scrollHeight > 860) {
+      throw new Error(`Overview too tall at 1280x800: scrollHeight=${uxAudit.scrollHeight}`);
+    }
+    if (uxAudit.h1Contrast < 4.5 || uxAudit.btnContrast < 4.5 || uxAudit.mutedContrast < 4.5 || uxAudit.darkHeroContrast < 4.5) {
+      throw new Error(`WCAG AA contrast failure: ${JSON.stringify(uxAudit)}`);
+    }
+    console.log(`OK pstack UX audit: words=${uxAudit.words} height=${uxAudit.scrollHeight}px fonts=${uxAudit.uniqueFonts.join("+")} contrast(h1=${uxAudit.h1Contrast},btn=${uxAudit.btnContrast},muted=${uxAudit.mutedContrast},darkHero=${uxAudit.darkHeroContrast})`);
 
     await setViewport(360, 800);
-    await assertNoOverflowAndNoGradientSlop("mobile-dark-360x800");
-    await screenshot("ui-mobile-dark-360x800.png");
-
-    await evalValue(`document.querySelector('button[aria-label="Switch to light theme"]').click()`);
-    await delay(300);
     await assertNoOverflowAndNoGradientSlop("mobile-light-360x800");
     await screenshot("ui-mobile-light-360x800.png");
 
@@ -529,9 +586,42 @@ async function main() {
     await verifyDialogKeyboard("I felt a lag");
     await verifyDialogKeyboard("Export proof");
 
+    // Interactive chart window switch and keyboard sample inspection journey.
+    await evalValue(`Array.from(document.querySelectorAll('[aria-label="Timeline window"] button')).find((b) => b.textContent.trim() === "1h")?.click()`);
+    await delay(250);
+    const active1h = await evalValue(`Array.from(document.querySelectorAll('[aria-label="Timeline window"] button')).find((b) => b.textContent.trim() === "1h")?.getAttribute("aria-pressed")`);
+    if (active1h !== "true") {
+      throw new Error(`Window switch to 1h failed (aria-pressed=${active1h})`);
+    }
+    await evalValue(`Array.from(document.querySelectorAll('[aria-label="Timeline window"] button')).find((b) => b.textContent.trim() === "24h")?.click()`);
+    await delay(250);
+    await evalValue(`document.querySelector('.seismograph-stage')?.focus()`);
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+    await delay(150);
+    const inspectingText = await evalValue(`document.querySelector('[data-readout="true"]')?.textContent || ""`);
+    if (!inspectingText.includes("Inspecting")) {
+      throw new Error(`Chart ArrowRight inspection failed (readout=${inspectingText})`);
+    }
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await delay(150);
+    console.log("OK interactive chart window switch + ArrowRight/Escape inspection");
+
+    // Expandable connection-path explainability check.
+    await evalValue(`document.querySelector('[data-node-id="router"] button')?.click()`);
+    await delay(120);
+    const spineToggle = await evalValue(`document.querySelector('[data-node-id="router"] button')?.getAttribute("aria-expanded") === "true"`);
+    if (!spineToggle) {
+      throw new Error("Connection path router row failed to expand explanation");
+    }
+    await evalValue(`document.querySelector('[data-node-id="router"] button')?.click()`);
+    await delay(100);
+    console.log("OK expandable connection path explainability toggle");
+
     await evalValue(`Array.from(document.querySelectorAll("button")).find((b) => b.textContent.trim() === "Forensic").click()`);
     await delay(300);
-    const hasForensic = await evalValue(`Boolean(document.querySelector('[aria-label="Forensic diagnostics"]')) && document.body.innerText.includes("Latency percentiles") && document.body.innerText.includes("DNS resolver diff")`);
+    const hasForensic = await evalValue(`Boolean(document.querySelector('[aria-label="Forensic diagnostics"]')) && document.body.innerText.includes("Latency percentiles") && document.body.innerText.includes("DNS resolver diff") && !document.querySelector('form[aria-label="Node switcher"]')`);
     if (!hasForensic) {
       throw new Error("Forensic panel did not render after clicking Forensic");
     }
@@ -539,6 +629,20 @@ async function main() {
     await evalValue(`document.querySelector('[aria-label="Forensic diagnostics"]').scrollIntoView({ block: "start" })`);
     await delay(200);
     await screenshot("ui-desktop-forensic-1280x800.png");
+
+    await evalValue(`Array.from(document.querySelectorAll("button")).find((b) => b.textContent.trim() === "Nodes").click()`);
+    await delay(300);
+    await assertNoOverflowAndNoGradientSlop("desktop-nodes-1280x800");
+    await screenshot("ui-desktop-nodes-1280x800.png");
+
+    await send("Page.navigate", { url: `${baseUrl}/?demo=1` });
+    await delay(800);
+    await assertNoOverflowAndNoGradientSlop("desktop-demo-1280x800");
+    const demoHeight = await evalValue(`document.documentElement.scrollHeight`);
+    if (demoHeight > 800) {
+      throw new Error(`Demo Overview overflows 1280x800 fold: scrollHeight=${demoHeight}`);
+    }
+    await screenshot("ui-desktop-demo-1280x800.png");
 
     if (consoleErrors.length > 0) {
       throw new Error(`Console errors detected: ${consoleErrors.join(" | ")}`);

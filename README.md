@@ -1,11 +1,19 @@
-# Lineproof
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/banner-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./assets/banner-light.svg" />
+    <img src="./assets/banner-light.svg" width="100%" alt="Lineproof: free, open-source internet fault monitor and ISP accountability dossier" />
+  </picture>
+</p>
 
-Free, open-source internet fault monitor and ISP accountability dossier for Windows, macOS, Linux, and 24/7 headless servers. Zero subscriptions, zero telemetry, and no administrator privileges required for probing.
+<p align="center">
+  Free, open-source internet fault monitor and ISP accountability dossier for Windows, macOS, Linux, and 24/7 headless servers. Zero subscriptions, zero telemetry, and no administrator privileges required for probing.
+</p>
 
 <p align="center">
   <a href="https://github.com/matthewsardeng/Lineproof/releases"><img src="https://img.shields.io/badge/Releases-3a6300?style=flat&logo=github&logoColor=white" alt="Releases" /></a>
-  <a href="./docs/PLAN.md"><img src="https://img.shields.io/badge/Architecture-111110?style=flat&logo=readthedocs&logoColor=white" alt="Architecture" /></a>
-  <a href="./deploy/systemd/lineproofd.service"><img src="https://img.shields.io/badge/Systemd%20Service-55544e?style=flat&logo=linux&logoColor=white" alt="Systemd Service" /></a>
+  <a href="./docs/PLAN.md"><img src="https://img.shields.io/badge/Architecture-0c1410?style=flat&logo=readthedocs&logoColor=white" alt="Architecture" /></a>
+  <a href="./deploy/systemd/lineproofd.service"><img src="https://img.shields.io/badge/Systemd%20Service-44544c?style=flat&logo=linux&logoColor=white" alt="Systemd Service" /></a>
 </p>
 
 ## What Lineproof does

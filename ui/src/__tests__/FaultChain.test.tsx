@@ -104,6 +104,17 @@ describe("FaultChain", () => {
     expect(within(items[2]).getByText("Down")).toBeInTheDocument();
   });
 
+  it("expands a layer row on click to explain what the layer does and what action to take", async () => {
+    const user = userEvent.setup();
+    render(<FaultChain snapshot={ISP_FAULT_SNAPSHOT} showVerdict={false} />);
+
+    const ispButton = screen.getByRole("button", { name: /isp line/i });
+    expect(ispButton).toHaveAttribute("aria-expanded", "false");
+    await user.click(ispButton);
+    expect(ispButton).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText(/use export proof to report an isp line fault/i)).toBeInTheDocument();
+  });
+
   it("renders offline state with retry and sample data actions", async () => {
     const user = userEvent.setup();
     const onRetry = vi.fn();

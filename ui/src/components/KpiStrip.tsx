@@ -1,0 +1,211 @@
+import type { SnapshotResponse, TimelineResponse } from "../types/api";
+import { formatMs, formatPct } from "../lib/format";
+import { ActivityIcon, GaugeIcon, PathIcon, TrendIcon } from "./Icons";
+
+const TOTAL_TICKS = 20;
+
+export interface KpiStripProps {
+  snapshot: SnapshotResponse;
+  timeline: TimelineResponse | null;
+}
+
+function clampTicks(ratio: number): number {
+  return Math.max(2, Math.min(TOTAL_TICKS, Math.round(ratio * TOTAL_TICKS)));
+}
+
+function renderTicks(filled: number, filledClass: string, emptyClass: string) {
+  return Array.from({ length: TOTAL_TICKS }, (_, idx) => (
+    <span
+      key={idx}
+      className={idx < filled ? filledClass : emptyClass}
+      aria-hidden="true"
+    />
+  ));
+}
+
+/** 4-card KPI strip: 1 jet-black hero latency tile + 3 white vertical-tick telemetry cards. */
+export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
+  const anycastMs = snapshot.anycast_ms;
+  const jitterMs = snapshot.anycast_jitter_ms;
+  const lossPct = snapshot.anycast_loss_pct;
+  const uptimePct = timeline?.percentiles.uptime_pct ?? (snapshot.online ? 100 : 0);
+
+  const healthyCount = snapshot.chain.filter((n) => n.status === "healthy").length;
+  const totalLayers = Math.max(5, snapshot.chain.length || 5);
+  const downNode = snapshot.chain.find((n) => n.status === "down");
+  const degradedNode = snapshot.chain.find((n) => n.status === "degraded");
+
+  const latencyHealth =
+    anycastMs === null
+      ? { label: "Offline", ticks: 2, cls: "lp-tick-danger-bright", textCls: "lp-dark-danger" }
+      : anycastMs <= 40
+        ? {
+            label: "Optimal",
+            ticks: clampTicks(1 - Math.min(anycastMs, 100) / 140),
+            cls: "lp-tick-emerald-bright",
+            textCls: "lp-dark-ok",
+          }
+        : anycastMs <= 90
+          ? {
+              label: "Elevated",
+              ticks: clampTicks(0.55),
+              cls: "lp-tick-warn-bright",
+              textCls: "lp-dark-warn",
+            }
+          : {
+              label: "High lag",
+              ticks: 4,
+              cls: "lp-tick-danger-bright",
+              textCls: "lp-dark-danger",
+            };
+
+  const jitterHealth =
+    jitterMs === null
+      ? { label: "Pending", ticks: 2, cls: "lp-tick-warn", textCls: "lp-status-muted" }
+      : jitterMs <= 8
+        ? {
+            label: "Steady",
+            ticks: clampTicks(1 - jitterMs / 25),
+            cls: "lp-tick-emerald",
+            textCls: "lp-status-ok",
+          }
+        : jitterMs <= 20
+          ? { label: "Uneven", ticks: 11, cls: "lp-tick-warn", textCls: "lp-status-warn" }
+          : { label: "Spiky", ticks: 5, cls: "lp-tick-danger", textCls: "lp-status-danger" };
+
+  const uptimeHealth =
+    uptimePct >= 99.5 && lossPct === 0
+      ? {
+          label: `${lossPct.toFixed(1)}% loss`,
+          ticks: clampTicks(uptimePct / 100),
+          cls: "lp-tick-emerald",
+          textCls: "lp-status-ok",
+        }
+      : uptimePct >= 97
+        ? {
+            label: `${lossPct.toFixed(1)}% loss`,
+            ticks: clampTicks((uptimePct - 90) / 10),
+            cls: "lp-tick-warn",
+            textCls: "lp-status-warn",
+          }
+        : {
+            label: `${lossPct.toFixed(1)}% loss`,
+            ticks: 5,
+            cls: "lp-tick-danger",
+            textCls: "lp-status-danger",
+          };
+
+  const pathHealth = downNode
+    ? {
+        label: `${downNode.label} down`,
+        ticks: Math.max(4, Math.round((healthyCount / totalLayers) * TOTAL_TICKS)),
+        cls: "lp-tick-danger",
+        textCls: "lp-status-danger",
+      }
+    : degradedNode
+      ? {
+          label: `${degradedNode.label} slow`,
+          ticks: Math.max(8, Math.round((healthyCount / totalLayers) * TOTAL_TICKS)),
+          cls: "lp-tick-warn",
+          textCls: "lp-status-warn",
+        }
+      : {
+          label: snapshot.router_healthy ? "Router ok" : "Router issue",
+          ticks: TOTAL_TICKS,
+          cls: "lp-tick-emerald",
+          textCls: "lp-status-ok",
+        };
+
+  return (
+    <section className="lp-kpi-grid" aria-label="Key connection metrics">
+      <article className="lp-card-dark lp-kpi-card" aria-label="Anycast latency">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-stage-muted">Anycast Latency</span>
+          <span className="lp-icon-tile-dark">
+            <GaugeIcon size={17} />
+          </span>
+        </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <data
+            className="text-[24px] font-semibold leading-none tracking-tight text-stage-ink font-mono tabular-nums"
+            data-selectable="true"
+          >
+            {formatMs(anycastMs)}
+          </data>
+          <span className={`text-xs font-semibold ${latencyHealth.textCls}`}>
+            {latencyHealth.label}
+          </span>
+        </div>
+        <div className="lp-tick-meter" aria-hidden="true">
+          {renderTicks(latencyHealth.ticks, `lp-tick ${latencyHealth.cls}`, "lp-tick-dark-empty")}
+        </div>
+      </article>
+
+      <article className="lp-card lp-kpi-card" aria-label="Jitter">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-ink-2">Jitter</span>
+          <span className="lp-icon-tile">
+            <ActivityIcon size={17} />
+          </span>
+        </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <data
+            className="text-[24px] font-semibold leading-none tracking-tight text-ink font-mono tabular-nums"
+            data-selectable="true"
+          >
+            {formatMs(jitterMs)}
+          </data>
+          <span className={`text-xs font-semibold ${jitterHealth.textCls}`}>
+            {jitterHealth.label}
+          </span>
+        </div>
+        <div className="lp-tick-meter" aria-hidden="true">
+          {renderTicks(jitterHealth.ticks, `lp-tick ${jitterHealth.cls}`, "lp-tick")}
+        </div>
+      </article>
+
+      <article className="lp-card lp-kpi-card" aria-label="Uptime">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-ink-2">Uptime</span>
+          <span className="lp-icon-tile">
+            <TrendIcon size={17} />
+          </span>
+        </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <data
+            className="text-[24px] font-semibold leading-none tracking-tight text-ink font-mono tabular-nums"
+            data-selectable="true"
+          >
+            {formatPct(uptimePct)}
+          </data>
+          <span className={`text-xs font-mono font-semibold tabular-nums ${uptimeHealth.textCls}`}>
+            {uptimeHealth.label}
+          </span>
+        </div>
+        <div className="lp-tick-meter" aria-hidden="true">
+          {renderTicks(uptimeHealth.ticks, `lp-tick ${uptimeHealth.cls}`, "lp-tick")}
+        </div>
+      </article>
+
+      <article className="lp-card lp-kpi-card" aria-label="Path health">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-ink-2">Path Health</span>
+          <span className="lp-icon-tile">
+            <PathIcon size={17} />
+          </span>
+        </div>
+        <div className="flex items-baseline justify-between gap-2">
+          <data className="text-[24px] font-semibold leading-none tracking-tight text-ink font-mono tabular-nums">
+            {healthyCount}/{totalLayers}
+          </data>
+          <span className={`text-xs font-semibold truncate ${pathHealth.textCls}`}>
+            {pathHealth.label}
+          </span>
+        </div>
+        <div className="lp-tick-meter" aria-hidden="true">
+          {renderTicks(pathHealth.ticks, `lp-tick ${pathHealth.cls}`, "lp-tick")}
+        </div>
+      </article>
+    </section>
+  );
+}

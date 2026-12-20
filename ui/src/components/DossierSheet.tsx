@@ -274,15 +274,10 @@ export function DossierSheet({
     >
       <div className="sheet-panel">
         <div className="sheet-header">
-          <div className="flex flex-col gap-1">
-            <h2 id={titleId} className="text-lg font-semibold text-ink m-0 flex items-center gap-2">
-              <DocumentIcon size={18} />
-              <span>Accountability dossier</span>
-            </h2>
-            <p className="text-xs text-ink-muted m-0">
-              Generate an offline A4 report, escalation script, CSV, and hash-chained JSON bundle.
-            </p>
-          </div>
+          <h2 id={titleId} className="text-lg font-semibold text-ink m-0 flex items-center gap-2">
+            <DocumentIcon size={18} />
+            <span>Accountability dossier</span>
+          </h2>
           <button
             type="button"
             className="lp-btn lp-btn-quiet pressable"
@@ -326,8 +321,7 @@ export function DossierSheet({
 
           <form className="lp-sunken p-4 flex flex-col gap-3" noValidate onSubmit={handleProrationSubmit}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-ink m-0">Bill proration calculator</h3>
-              <span className="text-xs text-ink-muted">Optional</span>
+              <h3 className="text-sm font-semibold text-ink m-0">Bill proration</h3>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="flex flex-col gap-1">
@@ -388,9 +382,7 @@ export function DossierSheet({
                   </span>
                 </p>
               ) : (
-                <span className="text-xs text-ink-muted">
-                  Enter your monthly bill to estimate prorated outage credit.
-                </span>
+                <span />
               )}
               <button
                 type="submit"
@@ -408,7 +400,7 @@ export function DossierSheet({
             </p>
           )}
 
-          <div className="stage-block p-4 flex flex-col gap-3">
+          <div className="lp-script-box p-4 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-medium text-stage-ink">ISP escalation script</span>
               <button
@@ -421,11 +413,17 @@ export function DossierSheet({
                 <span>{copied ? "Copied" : "Copy script"}</span>
               </button>
             </div>
-            <pre className="m-0 font-mono text-xs leading-relaxed text-stage-ink whitespace-pre-wrap break-words">
+            <pre
+              className="m-0 font-mono text-xs leading-relaxed text-stage-ink whitespace-pre-wrap break-words"
+              data-selectable="true"
+            >
               {dossier ? dossier.support_script : loading ? "Preparing dossier..." : "No dossier loaded."}
             </pre>
             {dossier && (
-              <div className="text-xs font-mono text-stage-muted border-t border-stage-hairline pt-2 tabular-nums">
+              <div
+                className="text-xs font-mono text-stage-muted border-t border-white/10 pt-2 tabular-nums"
+                data-selectable="true"
+              >
                 Ledger fingerprint: {truncateHash(dossier.ledger_fingerprint)}
               </div>
             )}
@@ -434,7 +432,7 @@ export function DossierSheet({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              className="lp-btn lp-btn-ink pressable"
+              className="lp-btn lp-btn-primary pressable"
               disabled={!dossier}
               onClick={handlePrintDossier}
             >

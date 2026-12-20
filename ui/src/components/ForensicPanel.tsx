@@ -36,9 +36,10 @@ export interface ForensicPanelProps {
   onVerify: () => void;
   nodeConfig: NodeConfig;
   onSaveNodeConfig: (config: NodeConfig) => void;
+  sectionMode?: "all" | "nodes";
 }
 
-/** Progressive-disclosure forensic panel with percentiles, DNS diff, ledger, and node switcher. */
+/** Forensic diagnostics (percentiles, Anycast quorum, DNS diff, ledger, incidents) and node switcher. */
 export function ForensicPanel({
   snapshot,
   timeline,
@@ -48,6 +49,7 @@ export function ForensicPanel({
   onVerify,
   nodeConfig,
   onSaveNodeConfig,
+  sectionMode = "all",
 }: ForensicPanelProps) {
   const [visibleIncidents, setVisibleIncidents] = useState(INCIDENT_PAGE_SIZE);
   const [draftMode, setDraftMode] = useState<ConnectionMode>(nodeConfig.mode);
@@ -113,325 +115,358 @@ export function ForensicPanel({
     });
   }
 
+  const showDiagnostics = sectionMode === "all";
+
   return (
     <section
       className="flex flex-col gap-4"
-      aria-label="Forensic diagnostics"
+      aria-label={showDiagnostics ? "Forensic diagnostics" : "Node connection settings"}
     >
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="lp-surface p-5 flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-ink m-0">Latency percentiles</h2>
-            <span className="text-xs text-ink-muted tabular-nums">
-              {percentiles ? `${percentiles.sample_count} samples` : "N/A"}
-            </span>
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <div className="lp-sunken p-3 flex flex-col gap-1">
-              <span className="text-xs text-ink-muted">p50</span>
-              <data className="text-lg font-semibold text-ink tabular-nums">
-                {formatMs(percentiles?.p50_ms)}
-              </data>
+      {showDiagnostics ? (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="lp-card p-5 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[15px] font-semibold text-ink m-0">Latency percentiles</h2>
+                <span className="text-xs font-mono text-ink-3 tabular-nums">
+                  {percentiles ? `${percentiles.sample_count} samples` : "N/A"}
+                </span>
+              </div>
+              <div className="lp-stat-strip">
+                <div className="lp-stat-cell">
+                  <span className="text-xs text-ink-3">p50</span>
+                  <data
+                    className="text-lg font-semibold font-mono text-ink tabular-nums"
+                    data-selectable="true"
+                  >
+                    {formatMs(percentiles?.p50_ms)}
+                  </data>
+                </div>
+                <div className="lp-stat-cell">
+                  <span className="text-xs text-ink-3">p95</span>
+                  <data
+                    className="text-lg font-semibold font-mono text-ink tabular-nums"
+                    data-selectable="true"
+                  >
+                    {formatMs(percentiles?.p95_ms)}
+                  </data>
+                </div>
+                <div className="lp-stat-cell">
+                  <span className="text-xs text-ink-3">p99</span>
+                  <data
+                    className="text-lg font-semibold font-mono text-ink tabular-nums"
+                    data-selectable="true"
+                  >
+                    {formatMs(percentiles?.p99_ms)}
+                  </data>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-ink-2 tabular-nums">
+                <span>Average loss: {formatPct(percentiles?.avg_loss_pct)}</span>
+                <span>Uptime: {formatPct(percentiles?.uptime_pct)}</span>
+              </div>
+              {snapshot && snapshot.anycast_results.length > 0 && (
+                <div className="border-t border-border pt-3 flex flex-col gap-2">
+                  <span className="text-xs font-medium text-ink-2">Anycast quorum</span>
+                  <div className="lp-quorum-grid">
+                    {snapshot.anycast_results.map((res) => {
+                      const ok = res.reachable && res.rtt_ms !== null;
+                      return (
+                        <div key={res.target} className="lp-quorum-cell">
+                          <span className="text-xs font-mono text-ink-2" data-selectable="true">
+                            {res.target}
+                          </span>
+                          <span
+                            className={`text-sm font-mono font-semibold tabular-nums ${
+                              ok ? "lp-status-ok" : "lp-status-danger"
+                            }`}
+                          >
+                            {ok ? formatMs(res.rtt_ms) : "Timeout"}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
-            <div className="lp-sunken p-3 flex flex-col gap-1">
-              <span className="text-xs text-ink-muted">p95</span>
-              <data className="text-lg font-semibold text-ink tabular-nums">
-                {formatMs(percentiles?.p95_ms)}
-              </data>
-            </div>
-            <div className="lp-sunken p-3 flex flex-col gap-1">
-              <span className="text-xs text-ink-muted">p99</span>
-              <data className="text-lg font-semibold text-ink tabular-nums">
-                {formatMs(percentiles?.p99_ms)}
-              </data>
+
+            <div className="lp-card p-5 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[15px] font-semibold text-ink m-0">DNS resolver diff</h2>
+              </div>
+              <div className="lp-stat-strip">
+                <div className="lp-stat-cell">
+                  <span className="text-xs text-ink-3">System DNS</span>
+                  <data
+                    className="text-lg font-semibold font-mono text-ink tabular-nums"
+                    data-selectable="true"
+                  >
+                    {snapshot?.dns.sys_dns_failed ? "Failed" : formatMs(snapshot?.dns.sys_dns_ms)}
+                  </data>
+                </div>
+                <div className="lp-stat-cell">
+                  <span className="text-xs text-ink-3">Direct DNS</span>
+                  <data
+                    className="text-lg font-semibold font-mono text-ink tabular-nums"
+                    data-selectable="true"
+                  >
+                    {snapshot?.dns.direct_dns_failed
+                      ? "Failed"
+                      : formatMs(snapshot?.dns.direct_dns_ms)}
+                  </data>
+                </div>
+                <div className="lp-stat-cell">
+                  <span className="text-xs text-ink-3">Delta</span>
+                  <data
+                    className="text-lg font-semibold font-mono text-ink tabular-nums"
+                    data-selectable="true"
+                  >
+                    {formatSignedMs(snapshot?.dns.delta_ms)}
+                  </data>
+                </div>
+              </div>
+              <p className="text-xs text-ink-2 m-0" data-selectable="true">
+                Active resolvers:{" "}
+                <span className="font-mono">
+                  {snapshot && snapshot.node.dns_servers.length > 0
+                    ? snapshot.node.dns_servers.join(", ")
+                    : "not reported"}
+                </span>
+              </p>
             </div>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted tabular-nums">
-            <span>Average loss: {formatPct(percentiles?.avg_loss_pct)}</span>
-            <span>Uptime: {formatPct(percentiles?.uptime_pct)}</span>
-          </div>
-          {snapshot && snapshot.anycast_results.length > 0 && (
-            <div className="border-t border-hairline pt-3 flex flex-col gap-2">
-              <span className="text-xs font-medium text-ink-muted">Anycast quorum</span>
-              <div className="flex flex-wrap gap-2">
-                {snapshot.anycast_results.map((res) => (
+
+          <div className="lp-card p-5 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-col gap-1">
+                <h2 className="text-[15px] font-semibold text-ink m-0 flex items-center gap-2">
+                  <ShieldIcon size={18} />
+                  <span>Tamper-evident ledger</span>
+                </h2>
+                <p
+                  className="text-xs text-ink-2 m-0 font-mono tabular-nums"
+                  data-selectable="true"
+                >
+                  {verify
+                    ? `Head ${truncateHash(verify.head_hash)} (${verify.entries_checked} entries)`
+                    : "Verification not loaded yet"}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                {verify && (
                   <span
-                    key={res.target}
                     className={
-                      res.reachable && res.rtt_ms !== null
-                        ? "lp-badge lp-badge-success tabular-nums"
-                        : "lp-badge lp-badge-danger tabular-nums"
+                      verify.valid
+                        ? "lp-status-inline lp-status-ok"
+                        : "lp-status-inline lp-status-danger"
                     }
                   >
-                    <span className="font-mono">{res.target}</span>
+                    {verify.valid ? <CheckCircleIcon size={15} /> : <XCircleIcon size={15} />}
                     <span>
-                      {res.reachable && res.rtt_ms !== null ? formatMs(res.rtt_ms) : "Timeout"}
+                      {verify.valid
+                        ? "Chain verified"
+                        : `Broken at #${verify.first_broken_seq ?? "?"}`}
                     </span>
                   </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        <div className="lp-surface p-5 flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-ink m-0">DNS resolver diff</h2>
-            <span className="text-xs text-ink-muted">System vs direct</span>
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <div className="lp-sunken p-3 flex flex-col gap-1">
-              <span className="text-xs text-ink-muted">System DNS</span>
-              <data className="text-lg font-semibold text-ink tabular-nums">
-                {snapshot?.dns.sys_dns_failed ? "Failed" : formatMs(snapshot?.dns.sys_dns_ms)}
-              </data>
-            </div>
-            <div className="lp-sunken p-3 flex flex-col gap-1">
-              <span className="text-xs text-ink-muted">Direct DNS</span>
-              <data className="text-lg font-semibold text-ink tabular-nums">
-                {snapshot?.dns.direct_dns_failed
-                  ? "Failed"
-                  : formatMs(snapshot?.dns.direct_dns_ms)}
-              </data>
-            </div>
-            <div className="lp-sunken p-3 flex flex-col gap-1">
-              <span className="text-xs text-ink-muted">Delta</span>
-              <data className="text-lg font-semibold text-ink tabular-nums">
-                {formatSignedMs(snapshot?.dns.delta_ms)}
-              </data>
-            </div>
-          </div>
-          <p className="text-xs text-ink-muted m-0">
-            Active resolvers:{" "}
-            {snapshot && snapshot.node.dns_servers.length > 0
-              ? snapshot.node.dns_servers.join(", ")
-              : "not reported"}
-          </p>
-        </div>
-      </div>
-
-      <div className="lp-surface p-5 flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <h2 className="text-base font-semibold text-ink m-0 flex items-center gap-2">
-              <ShieldIcon size={18} />
-              <span>Tamper-evident ledger</span>
-            </h2>
-            <p className="text-xs text-ink-muted m-0 font-mono tabular-nums">
-              {verify
-                ? `Head ${truncateHash(verify.head_hash)} (${verify.entries_checked} entries)`
-                : "Verification not loaded yet"}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {verify && (
-              <span
-                className={
-                  verify.valid ? "lp-badge lp-badge-success" : "lp-badge lp-badge-danger"
-                }
-              >
-                {verify.valid ? <CheckCircleIcon size={14} /> : <XCircleIcon size={14} />}
-                <span>
-                  {verify.valid
-                    ? "Chain verified"
-                    : `Broken at #${verify.first_broken_seq ?? "?"}`}
-                </span>
-              </span>
-            )}
-            <button
-              type="button"
-              className="lp-btn pressable"
-              onClick={onVerify}
-              disabled={verifying}
-            >
-              <RefreshIcon size={16} />
-              <span>{verifying ? "Verifying..." : "Verify now"}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div className="lp-surface p-5 flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-ink m-0">Recorded incidents</h2>
-          <span className="text-xs text-ink-muted tabular-nums">{incidents.length} total</span>
-        </div>
-
-        {incidents.length === 0 ? (
-          <p className="text-sm text-ink-muted m-0">
-            No completed or active incidents recorded in this window.
-          </p>
-        ) : (
-          <>
-            <div className="lp-table-wrap">
-              <table className="lp-table">
-                <thead>
-                  <tr>
-                    <th scope="col">ID</th>
-                    <th scope="col">Started</th>
-                    <th scope="col">Duration</th>
-                    <th scope="col">Fault domain</th>
-                    <th scope="col">Peak loss</th>
-                    <th scope="col">Peak RTT</th>
-                    <th scope="col">Router</th>
-                    <th scope="col">Summary</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {displayedIncidents.map((inc) => (
-                    <tr key={inc.id}>
-                      <td className="font-mono tabular-nums">#{inc.id}</td>
-                      <td className="whitespace-nowrap tabular-nums">
-                        {formatDateTime(inc.start_ts_ms)}
-                      </td>
-                      <td className="whitespace-nowrap tabular-nums">
-                        {inc.end_ts_ms === null ? "Ongoing" : formatDuration(inc.duration_s)}
-                      </td>
-                      <td className="whitespace-nowrap">{formatFaultDomain(inc.fault_domain)}</td>
-                      <td className="whitespace-nowrap tabular-nums">
-                        {formatPct(inc.peak_loss_pct)}
-                      </td>
-                      <td className="whitespace-nowrap tabular-nums">
-                        {formatMs(inc.peak_rtt_ms)}
-                      </td>
-                      <td className="whitespace-nowrap">
-                        {inc.router_healthy ? "Healthy" : "Issue"}
-                      </td>
-                      <td>{inc.summary}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {remainingIncidents > 0 && (
-              <div>
+                )}
                 <button
                   type="button"
                   className="lp-btn pressable"
-                  onClick={() => setVisibleIncidents((prev) => prev + INCIDENT_PAGE_SIZE)}
+                  onClick={onVerify}
+                  disabled={verifying}
                 >
-                  Show more ({remainingIncidents} remaining)
+                  <RefreshIcon size={15} />
+                  <span>{verifying ? "Verifying..." : "Verify now"}</span>
                 </button>
               </div>
-            )}
-          </>
-        )}
-      </div>
-
-      <form
-        className="lp-surface p-5 flex flex-col gap-4"
-        onSubmit={handleNodeSubmit}
-        aria-label="Node switcher"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-ink m-0 flex items-center gap-2">
-            <ServerIcon size={18} />
-            <span>Node connection</span>
-          </h2>
-          <span className="text-xs text-ink-muted">
-            Active: {nodeConfig.label}
-          </span>
-        </div>
-
-        <div className="lp-segmented w-fit" role="group" aria-label="Node source">
-          <button
-            type="button"
-            className="lp-seg-btn pressable"
-            aria-pressed={draftMode === "local"}
-            onClick={() => {
-              setDraftMode("local");
-              setNodeError(null);
-            }}
-          >
-            This Device
-          </button>
-          <button
-            type="button"
-            className="lp-seg-btn pressable"
-            aria-pressed={draftMode === "remote"}
-            onClick={() => {
-              setDraftMode("remote");
-              setNodeError(null);
-            }}
-          >
-            Remote Node
-          </button>
-          <button
-            type="button"
-            className="lp-seg-btn pressable"
-            aria-pressed={draftMode === "fixture"}
-            onClick={() => {
-              setDraftMode("fixture");
-              setNodeError(null);
-            }}
-          >
-            Sample Data
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="flex flex-col gap-1">
-            <label htmlFor={labelId} className="text-xs font-medium text-ink-muted">
-              Node label
-            </label>
-            <input
-              id={labelId}
-              type="text"
-              className="lp-input"
-              value={draftLabel}
-              onChange={(event) => setDraftLabel(event.target.value)}
-              placeholder="ThinkPad Server"
-            />
+            </div>
           </div>
 
-          {draftMode === "remote" && (
-            <>
-              <div className="flex flex-col gap-1">
-                <label htmlFor={urlId} className="text-xs font-medium text-ink-muted">
-                  Node URL
-                </label>
-                <input
-                  id={urlId}
-                  type="url"
-                  className="lp-input font-mono"
-                  value={draftUrl}
-                  onChange={(event) => setDraftUrl(event.target.value)}
-                  placeholder="http://192.168.1.40:7420"
-                />
-              </div>
-              <div className="flex flex-col gap-1">
-                <label htmlFor={tokenId} className="text-xs font-medium text-ink-muted">
-                  Bearer token
-                </label>
-                <input
-                  id={tokenId}
-                  type="password"
-                  className="lp-input font-mono"
-                  value={draftToken}
-                  onChange={(event) => setDraftToken(event.target.value)}
-                  placeholder="64-character pairing token"
-                  autoComplete="off"
-                />
-              </div>
-            </>
+          <div className="lp-card p-5 flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-[15px] font-semibold text-ink m-0">Recorded incidents</h2>
+              <span className="text-xs font-mono text-ink-3 tabular-nums">
+                {incidents.length} total
+              </span>
+            </div>
+
+            {incidents.length === 0 ? (
+              <p className="text-sm text-ink-2 m-0">
+                No completed or active incidents recorded in this window.
+              </p>
+            ) : (
+              <>
+                <div className="lp-table-wrap">
+                  <table className="lp-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">ID</th>
+                        <th scope="col">Started</th>
+                        <th scope="col">Duration</th>
+                        <th scope="col">Fault domain</th>
+                        <th scope="col">Peak loss</th>
+                        <th scope="col">Peak RTT</th>
+                        <th scope="col">Router</th>
+                        <th scope="col">Summary</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {displayedIncidents.map((inc) => (
+                        <tr key={inc.id}>
+                          <td className="font-mono tabular-nums" data-selectable="true">
+                            #{inc.id}
+                          </td>
+                          <td className="whitespace-nowrap font-mono tabular-nums">
+                            {formatDateTime(inc.start_ts_ms)}
+                          </td>
+                          <td className="whitespace-nowrap font-mono tabular-nums">
+                            {inc.end_ts_ms === null ? "Ongoing" : formatDuration(inc.duration_s)}
+                          </td>
+                          <td className="whitespace-nowrap">
+                            {formatFaultDomain(inc.fault_domain)}
+                          </td>
+                          <td className="whitespace-nowrap font-mono tabular-nums">
+                            {formatPct(inc.peak_loss_pct)}
+                          </td>
+                          <td className="whitespace-nowrap font-mono tabular-nums">
+                            {formatMs(inc.peak_rtt_ms)}
+                          </td>
+                          <td className="whitespace-nowrap">
+                            {inc.router_healthy ? "Healthy" : "Issue"}
+                          </td>
+                          <td data-selectable="true">{inc.summary}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {remainingIncidents > 0 && (
+                  <div>
+                    <button
+                      type="button"
+                      className="lp-btn pressable"
+                      onClick={() => setVisibleIncidents((prev) => prev + INCIDENT_PAGE_SIZE)}
+                    >
+                      Show more ({remainingIncidents} remaining)
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </>
+      ) : (
+        <form
+          className="lp-card p-5 flex flex-col gap-4"
+          onSubmit={handleNodeSubmit}
+          aria-label="Node switcher"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[15px] font-semibold text-ink m-0 flex items-center gap-2">
+              <ServerIcon size={18} />
+              <span>Node connection</span>
+            </h2>
+            <span className="text-xs text-ink-3">Active: {nodeConfig.label}</span>
+          </div>
+
+          <div className="lp-segmented w-fit" role="group" aria-label="Node source">
+            <button
+              type="button"
+              className="lp-seg-btn pressable"
+              aria-pressed={draftMode === "local"}
+              onClick={() => {
+                setDraftMode("local");
+                setNodeError(null);
+              }}
+            >
+              This Device
+            </button>
+            <button
+              type="button"
+              className="lp-seg-btn pressable"
+              aria-pressed={draftMode === "remote"}
+              onClick={() => {
+                setDraftMode("remote");
+                setNodeError(null);
+              }}
+            >
+              Remote Node
+            </button>
+            <button
+              type="button"
+              className="lp-seg-btn pressable"
+              aria-pressed={draftMode === "fixture"}
+              onClick={() => {
+                setDraftMode("fixture");
+                setNodeError(null);
+              }}
+            >
+              Sample Data
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="flex flex-col gap-1">
+              <label htmlFor={labelId} className="text-xs font-medium text-ink-2">
+                Node label
+              </label>
+              <input
+                id={labelId}
+                type="text"
+                className="lp-input"
+                value={draftLabel}
+                onChange={(event) => setDraftLabel(event.target.value)}
+                placeholder="ThinkPad Server"
+              />
+            </div>
+
+            {draftMode === "remote" && (
+              <>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor={urlId} className="text-xs font-medium text-ink-2">
+                    Node URL
+                  </label>
+                  <input
+                    id={urlId}
+                    type="url"
+                    className="lp-input font-mono"
+                    value={draftUrl}
+                    onChange={(event) => setDraftUrl(event.target.value)}
+                    placeholder="http://192.168.1.40:7420"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor={tokenId} className="text-xs font-medium text-ink-2">
+                    Bearer token
+                  </label>
+                  <input
+                    id={tokenId}
+                    type="password"
+                    className="lp-input font-mono"
+                    value={draftToken}
+                    onChange={(event) => setDraftToken(event.target.value)}
+                    placeholder="64-character pairing token"
+                    autoComplete="off"
+                  />
+                </div>
+              </>
+            )}
+          </div>
+
+          {nodeError && (
+            <p role="alert" className="text-sm text-danger m-0">
+              {nodeError}
+            </p>
           )}
-        </div>
 
-        {nodeError && (
-          <p role="alert" className="text-sm text-danger m-0">
-            {nodeError}
-          </p>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-ink-muted">
-            Remote pairing tokens are stored locally in this browser only.
-          </span>
-          <button type="submit" className="lp-btn lp-btn-ink pressable">
-            Save and connect
-          </button>
-        </div>
-      </form>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button type="submit" className="lp-btn lp-btn-primary pressable">
+              Save and connect
+            </button>
+          </div>
+        </form>
+      )}
     </section>
   );
 }

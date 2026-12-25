@@ -124,10 +124,10 @@ export function ForensicPanel({
     >
       {showDiagnostics ? (
         <>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="lp-card p-5 flex flex-col gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 border-b border-border">
+            <div className="py-5 md:pr-8 md:border-r border-border flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[15px] font-semibold text-ink m-0">Response time breakdown</h2>
+                <h2 className="text-[16px] font-bold tracking-tight text-ink m-0">Response time breakdown</h2>
                 <span className="text-xs font-mono text-ink-3 tabular-nums">
                   {percentiles ? `${percentiles.sample_count} samples` : "N/A"}
                 </span>
@@ -191,9 +191,9 @@ export function ForensicPanel({
               )}
             </div>
 
-            <div className="lp-card p-5 flex flex-col gap-3">
+            <div className="py-5 md:pl-8 flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2">
-                <h2 className="text-[15px] font-semibold text-ink m-0">Website lookup speed (DNS)</h2>
+                <h2 className="text-[16px] font-bold tracking-tight text-ink m-0">Website lookup speed (DNS)</h2>
               </div>
               <div className="lp-stat-strip">
                 <div className="lp-stat-cell">
@@ -237,10 +237,10 @@ export function ForensicPanel({
             </div>
           </div>
 
-          <div className="lp-card p-5 flex flex-col gap-3">
+          <div className="py-5 border-b border-border flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-col gap-1">
-                <h2 className="text-[15px] font-semibold text-ink m-0 flex items-center gap-2">
+                <h2 className="text-[16px] font-bold tracking-tight text-ink m-0 flex items-center gap-2">
                   <span className="lp-icon-bubble">
                     <ShieldIcon size={17} />
                   </span>
@@ -288,9 +288,9 @@ export function ForensicPanel({
             </div>
           </div>
 
-          <div className="lp-card p-5 flex flex-col gap-3">
+          <div className="py-5 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-[15px] font-semibold text-ink m-0">Recorded incidents</h2>
+              <h2 className="text-[16px] font-bold tracking-tight text-ink m-0">Recorded incidents</h2>
               <span className="text-xs font-mono text-ink-3 tabular-nums">
                 {incidents.length} total
               </span>
@@ -363,12 +363,12 @@ export function ForensicPanel({
         </>
       ) : (
         <form
-          className="lp-card p-5 flex flex-col gap-4"
+          className="py-5 flex flex-col gap-4 max-w-4xl"
           onSubmit={handleNodeSubmit}
           aria-label="Node switcher"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-[15px] font-semibold text-ink m-0 flex items-center gap-2">
+            <h2 className="text-[18px] font-extrabold tracking-tight text-ink m-0 flex items-center gap-2">
               <span className="lp-icon-bubble">
                 <ServerIcon size={17} />
               </span>
@@ -472,7 +472,7 @@ export function ForensicPanel({
             </p>
           )}
 
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-start gap-2">
             <button type="submit" className="lp-btn lp-btn-primary pressable">
               Save and connect
             </button>

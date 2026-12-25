@@ -480,22 +480,22 @@ export function Seismograph({
 
   return (
     <section
-      className="lp-card-dark p-4 sm:p-5 flex flex-col gap-2"
+      className="lp-seismograph-band flex flex-col gap-3"
       aria-label="Internet delay graph"
     >
       <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
         <div className="flex flex-col gap-0.5 min-w-0">
           <div className="flex items-baseline gap-2.5 min-w-0">
-            <h2 className="text-[15px] font-semibold text-stage-ink m-0 whitespace-nowrap">
+            <h2 className="text-[18px] font-extrabold tracking-tight text-ink m-0 whitespace-nowrap">
               Internet delay over time
             </h2>
             {timeline && (
-              <span className="text-xs font-mono text-stage-muted tabular-nums whitespace-nowrap">
+              <span className="text-xs font-mono text-ink-3 tabular-nums whitespace-nowrap">
                 {timeline.percentiles.sample_count} samples
               </span>
             )}
           </div>
-          <span className="text-xs text-stage-muted truncate" data-takeaway="true">
+          <span className="text-xs text-ink-2 truncate" data-takeaway="true">
             {takeaway}
           </span>
         </div>
@@ -528,7 +528,7 @@ export function Seismograph({
         onBlur={() => setInspectedIndex(null)}
       >
         {!hasPoints ? (
-          <div className="h-full flex items-center justify-center px-4 text-sm text-stage-muted text-center">
+          <div className="h-full flex items-center justify-center px-4 text-sm text-ink-2 text-center">
             No probe samples in this window yet.
           </div>
         ) : (
@@ -562,7 +562,7 @@ export function Seismograph({
             >
               <desc id={descId}>{accessibleSummary}</desc>
 
-              {/* Horizontal WCAG quality zones */}
+              {/* Horizontal daylight WCAG quality zones */}
               <g data-quality-zones="true" pointerEvents="none">
                 <rect
                   data-zone="fast"
@@ -570,8 +570,8 @@ export function Seismograph({
                   y={yFastTop}
                   width={PLOT_WIDTH}
                   height={Math.max(0, yBase - yFastTop)}
-                  fill="#4ade80"
-                  fillOpacity={0.055}
+                  fill="#16a34a"
+                  fillOpacity={0.045}
                 />
                 {showSlowBand && (
                   <rect
@@ -580,8 +580,8 @@ export function Seismograph({
                     y={ySlowTop}
                     width={PLOT_WIDTH}
                     height={Math.max(0, yFastTop - ySlowTop)}
-                    fill="#fbbf24"
-                    fillOpacity={0.065}
+                    fill="#d97706"
+                    fillOpacity={0.045}
                   />
                 )}
                 {showHighLagBand && (
@@ -591,18 +591,18 @@ export function Seismograph({
                     y={PAD_TOP}
                     width={PLOT_WIDTH}
                     height={Math.max(0, ySlowTop - PAD_TOP)}
-                    fill="#f87171"
-                    fillOpacity={0.075}
+                    fill="#dc2626"
+                    fillOpacity={0.05}
                   />
                 )}
                 <text
                   x={PAD_LEFT + 6}
                   y={Math.min(yBase - 5, yFastTop + 13)}
-                  fill="#86efac"
+                  fill="#15803d"
                   fontSize={9.5}
                   fontFamily="var(--font-sans)"
-                  fontWeight={600}
-                  opacity={0.78}
+                  fontWeight={700}
+                  opacity={0.9}
                 >
                   Fast
                 </text>
@@ -610,11 +610,11 @@ export function Seismograph({
                   <text
                     x={PAD_LEFT + 6}
                     y={ySlowTop + 12}
-                    fill="#fde68a"
+                    fill="#b45309"
                     fontSize={9.5}
                     fontFamily="var(--font-sans)"
-                    fontWeight={600}
-                    opacity={0.82}
+                    fontWeight={700}
+                    opacity={0.9}
                   >
                     Slow (40+ ms)
                   </text>
@@ -623,11 +623,11 @@ export function Seismograph({
                   <text
                     x={PAD_LEFT + 6}
                     y={PAD_TOP + 10}
-                    fill="#fca5a5"
+                    fill="#b91c1c"
                     fontSize={9.5}
                     fontFamily="var(--font-sans)"
-                    fontWeight={600}
-                    opacity={0.85}
+                    fontWeight={700}
+                    opacity={0.9}
                   >
                     High lag (90+ ms)
                   </text>
@@ -644,11 +644,13 @@ export function Seismograph({
                       : String(tick);
                 const isFastLine = tick === FAST_THRESHOLD_MS;
                 const isSlowLine = tick === SLOW_THRESHOLD_MS;
-                const stroke = isFastLine
-                  ? "rgba(251,191,36,0.42)"
-                  : isSlowLine
-                    ? "rgba(248,113,113,0.45)"
-                    : "rgba(255,255,255,0.10)";
+                const stroke = tickIdx === 0
+                  ? "#0f172a"
+                  : isFastLine
+                    ? "rgba(217,119,6,0.45)"
+                    : isSlowLine
+                      ? "rgba(220,38,38,0.45)"
+                      : "#e2e8f0";
                 return (
                   <g key={tick}>
                     <line
@@ -657,15 +659,16 @@ export function Seismograph({
                       x2={PAD_LEFT + PLOT_WIDTH}
                       y2={y}
                       stroke={stroke}
-                      strokeWidth={isFastLine || isSlowLine ? 1.15 : 1}
-                      strokeDasharray={tickIdx === 0 ? undefined : "4 4"}
+                      strokeWidth={tickIdx === 0 ? 1.2 : isFastLine || isSlowLine ? 1.1 : 1}
+                      strokeDasharray={tickIdx === 0 ? undefined : "4 5"}
                     />
                     <text
                       x={PAD_LEFT - 7}
                       y={y + 3.5}
                       textAnchor="end"
-                      fill={isFastLine ? "#fde68a" : isSlowLine ? "#fca5a5" : "#d4d4d8"}
+                      fill={isFastLine ? "#b45309" : isSlowLine ? "#b91c1c" : "#475569"}
                       fontSize={10}
+                      fontWeight={600}
                       fontFamily="var(--font-mono)"
                     >
                       {tickLabel}
@@ -686,15 +689,15 @@ export function Seismograph({
                       y={PAD_TOP}
                       width={width}
                       height={PLOT_HEIGHT}
-                      fill="#f87171"
-                      opacity={0.22}
+                      fill="#dc2626"
+                      opacity={0.11}
                     />
                     <line
                       x1={bandStart}
                       y1={PAD_TOP}
                       x2={bandStart + width}
                       y2={PAD_TOP}
-                      stroke="#f87171"
+                      stroke="#dc2626"
                       strokeWidth={2.5}
                     />
                   </g>
@@ -707,8 +710,8 @@ export function Seismograph({
                     <path
                       key={`area-${idx}`}
                       d={buildAreaPath(seg)}
-                      fill="#4ade80"
-                      fillOpacity={0.12}
+                      fill="#16a34a"
+                      fillOpacity={0.09}
                     />
                   ) : null,
                 )}
@@ -730,7 +733,7 @@ export function Seismograph({
                       key={`isp-dot-${idx}`}
                       points={diamondPoints(seg[0].x, seg[0].y, 4)}
                       fill="var(--series-isp)"
-                      stroke="#111211"
+                      stroke="#fcfbf9"
                       strokeWidth={1}
                     />
                   ),
@@ -757,7 +760,7 @@ export function Seismograph({
                       height={6.4}
                       rx={1.2}
                       fill="var(--series-gateway)"
-                      stroke="#111211"
+                      stroke="#fcfbf9"
                       strokeWidth={1}
                     />
                   ),
@@ -775,13 +778,15 @@ export function Seismograph({
                       strokeLinecap="round"
                     />
                   ) : (
-                    <circle
+                    <rect
                       key={`any-dot-${idx}`}
-                      cx={seg[0].x}
-                      cy={seg[0].y}
-                      r={4.6}
+                      x={seg[0].x - 3.8}
+                      y={seg[0].y - 3.8}
+                      width={7.6}
+                      height={7.6}
+                      rx={1.5}
                       fill="var(--series-anycast)"
-                      stroke="#111211"
+                      stroke="#fcfbf9"
                       strokeWidth={1.5}
                     />
                   ),
@@ -797,16 +802,18 @@ export function Seismograph({
                       y1={PAD_TOP}
                       x2={x}
                       y2={yBase}
-                      stroke={isSelected ? "#4ade80" : "rgba(255,255,255,0.34)"}
+                      stroke={isSelected ? "#0b7a6e" : "#94a3b8"}
                       strokeWidth={isSelected ? 2 : 1.2}
                       strokeDasharray="2 3"
                     />
-                    <circle
-                      cx={x}
-                      cy={PAD_TOP + 6}
-                      r={4.2}
-                      fill={isSelected ? "#4ade80" : "#ffffff"}
-                      stroke="#111211"
+                    <rect
+                      x={x - 3.5}
+                      y={PAD_TOP + 2}
+                      width={7}
+                      height={7}
+                      rx={1.5}
+                      fill={isSelected ? "#0b7a6e" : "#0f172a"}
+                      stroke="#fcfbf9"
                       strokeWidth={1.5}
                     />
                   </g>
@@ -818,7 +825,7 @@ export function Seismograph({
                 <polygon
                   points={diamondPoints(latestIspCoord.x, latestIspCoord.y, 4.4)}
                   fill="var(--series-isp)"
-                  stroke="#111211"
+                  stroke="#fcfbf9"
                   strokeWidth={1.4}
                   pointerEvents="none"
                 />
@@ -831,29 +838,22 @@ export function Seismograph({
                   height={7.2}
                   rx={1.4}
                   fill="var(--series-gateway)"
-                  stroke="#111211"
+                  stroke="#fcfbf9"
                   strokeWidth={1.4}
                   pointerEvents="none"
                 />
               )}
               {!activePoint && latestAnycastCoord && (
-                <g pointerEvents="none" data-live-beacon="true">
-                  <circle
-                    cx={latestAnycastCoord.x}
-                    cy={latestAnycastCoord.y}
-                    r={8}
-                    fill="#4ade80"
-                    opacity={0.24}
-                  />
-                  <circle
-                    cx={latestAnycastCoord.x}
-                    cy={latestAnycastCoord.y}
-                    r={4.6}
-                    fill="var(--series-anycast)"
-                    stroke="#111211"
-                    strokeWidth={1.6}
-                  />
-                </g>
+                <line
+                  data-live-beacon="true"
+                  x1={latestAnycastCoord.x}
+                  y1={latestAnycastCoord.y - 9}
+                  x2={latestAnycastCoord.x}
+                  y2={latestAnycastCoord.y + 9}
+                  stroke="#0f172a"
+                  strokeWidth={2}
+                  pointerEvents="none"
+                />
               )}
 
               {/* Live right-edge value callout pinned inside right gutter */}
@@ -865,13 +865,13 @@ export function Seismograph({
                     width={46}
                     height={20}
                     rx={6}
-                    fill="#4ade80"
+                    fill="#0b7a6e"
                   />
                   <text
                     x={PAD_LEFT + PLOT_WIDTH + 29}
                     y={liveTagY + 3.5}
                     textAnchor="middle"
-                    fill="#052e16"
+                    fill="#ffffff"
                     fontSize={10.5}
                     fontWeight={700}
                     fontFamily="var(--font-mono)"
@@ -888,7 +888,7 @@ export function Seismograph({
                     y1={PAD_TOP}
                     x2={activeX}
                     y2={yBase}
-                    stroke="rgba(255,255,255,0.52)"
+                    stroke="#475569"
                     strokeWidth={1.2}
                     strokeDasharray="3 2"
                   />
@@ -896,7 +896,7 @@ export function Seismograph({
                     <polygon
                       points={diamondPoints(activeX, yForMs(activePoint.isp_hop_ms), 4.8)}
                       fill="var(--series-isp)"
-                      stroke="#111211"
+                      stroke="#fcfbf9"
                       strokeWidth={1.5}
                     />
                   )}
@@ -908,18 +908,20 @@ export function Seismograph({
                       height={8}
                       rx={1.5}
                       fill="var(--series-gateway)"
-                      stroke="#111211"
+                      stroke="#fcfbf9"
                       strokeWidth={1.5}
                     />
                   )}
                   {showInternet && activePoint.anycast_ms !== null && (
-                    <circle
-                      cx={activeX}
-                      cy={yForMs(activePoint.anycast_ms)}
-                      r={5.2}
+                    <rect
+                      x={activeX - 4.2}
+                      y={yForMs(activePoint.anycast_ms) - 4.2}
+                      width={8.4}
+                      height={8.4}
+                      rx={1.5}
                       fill="var(--series-anycast)"
-                      stroke="#111211"
-                      strokeWidth={1.6}
+                      stroke="#fcfbf9"
+                      strokeWidth={1.5}
                     />
                   )}
                 </g>
@@ -928,7 +930,7 @@ export function Seismograph({
               <text
                 x={PAD_LEFT}
                 y={CHART_HEIGHT - 7}
-                fill="#d4d4d8"
+                fill="#475569"
                 fontSize={10}
                 fontFamily="var(--font-mono)"
               >
@@ -938,7 +940,7 @@ export function Seismograph({
                 x={PAD_LEFT + PLOT_WIDTH}
                 y={CHART_HEIGHT - 7}
                 textAnchor="end"
-                fill="#d4d4d8"
+                fill="#475569"
                 fontSize={10}
                 fontFamily="var(--font-mono)"
               >
@@ -951,7 +953,7 @@ export function Seismograph({
 
       {hasPoints && (
         <div
-          className="min-h-[18px] flex items-center justify-between gap-2 text-xs font-mono text-stage-muted tabular-nums min-w-0"
+          className="min-h-[18px] flex items-center justify-between gap-2 text-xs font-mono text-ink-2 tabular-nums min-w-0"
           aria-live="polite"
           data-readout="true"
         >
@@ -969,9 +971,9 @@ export function Seismograph({
             </span>
           ) : null}
           {outageBands.length > 0 && (
-            <span className="inline-flex items-center gap-1 shrink-0 text-[#fca5a5] font-sans font-medium">
-              <svg width="8" height="8" aria-hidden="true">
-                <circle cx="4" cy="4" r="3.5" fill="#f87171" />
+            <span className="inline-flex items-center gap-1.5 shrink-0 text-danger font-sans font-semibold">
+              <svg width="10" height="4" aria-hidden="true">
+                <rect x="0" y="0" width="10" height="4" rx="1" fill="#dc2626" />
               </svg>
               <span>Dropout</span>
             </span>
@@ -979,7 +981,7 @@ export function Seismograph({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-xs text-stage-muted">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border text-xs text-ink-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <div className="lp-mode-switch" role="group" aria-label="Graph detail mode">
             <button
@@ -1010,7 +1012,7 @@ export function Seismograph({
               >
                 <svg width="16" height="10" aria-hidden="true">
                   <line x1="0" y1="5" x2="11" y2="5" stroke="var(--series-anycast)" strokeWidth="2.8" strokeLinecap="round" />
-                  <circle cx="12" cy="5" r="3" fill="var(--series-anycast)" />
+                  <rect x="9.5" y="2.3" width="5.4" height="5.4" rx="1" fill="var(--series-anycast)" />
                 </svg>
                 <span>Internet</span>
               </button>
@@ -1082,21 +1084,21 @@ export function Seismograph({
       </div>
 
       {selectedMoment && (
-        <div className="rounded-[12px] border border-white/10 bg-[#181a19] p-3 flex flex-col gap-1.5 text-sm">
+        <div className="rounded-[10px] border border-border bg-[#f7f8fa] p-3 flex flex-col gap-1.5 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-stage-ink">
+            <span className="font-semibold text-ink">
               {formatMomentTag(selectedMoment.tag)}
             </span>
-            <span className="text-xs font-mono text-stage-muted tabular-nums">
+            <span className="text-xs font-mono text-ink-3 tabular-nums">
               {formatDateTime(selectedMoment.ts_ms)}
             </span>
           </div>
           {selectedMoment.note && (
-            <p className="text-sm text-stage-ink m-0" data-selectable="true">
+            <p className="text-sm text-ink m-0" data-selectable="true">
               {selectedMoment.note}
             </p>
           )}
-          <div className="flex flex-wrap items-center gap-3 text-xs text-stage-muted">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-ink-2">
             {selectedVerdict?.fault_domain && (
               <span>Verdict: {formatFaultDomain(selectedVerdict.fault_domain)}</span>
             )}
@@ -1112,7 +1114,7 @@ export function Seismograph({
             )}
           </div>
           {selectedVerdict?.verdict_text && (
-            <p className="text-xs text-stage-muted m-0">{selectedVerdict.verdict_text}</p>
+            <p className="text-xs text-ink-2 m-0">{selectedVerdict.verdict_text}</p>
           )}
         </div>
       )}

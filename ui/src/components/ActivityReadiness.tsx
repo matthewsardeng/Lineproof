@@ -117,7 +117,7 @@ export function ActivityReadiness({ snapshot }: ActivityReadinessProps) {
           snapshot.dns.delta_ms,
         );
         return (
-          <article key={key} aria-label={label} className="lp-card lp-readiness-card">
+          <article key={key} aria-label={label} className="lp-readiness-card">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2.5 text-sm font-medium text-ink">
                 <span className={meta.bubbleClass}>{activityIcon(key)}</span>

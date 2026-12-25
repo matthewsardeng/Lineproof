@@ -62,35 +62,35 @@ function readInitialNodeConfig(): NodeConfig {
 function railConnectionStatus(state: StreamConnectionState, mode: NodeConfig["mode"]) {
   if (mode === "fixture") {
     return {
-      className: "lp-status-inline lp-dark-warn",
-      icon: <AlertTriangleIcon size={14} />,
+      className: "lp-status-inline lp-status-warn",
+      icon: <AlertTriangleIcon size={13} />,
       label: "Sample mode",
     };
   }
   switch (state) {
     case "live":
       return {
-        className: "lp-status-inline lp-dark-ok",
-        icon: <CheckCircleIcon size={14} />,
-        label: "Monitoring live",
+        className: "lp-status-inline lp-status-ok",
+        icon: <CheckCircleIcon size={13} />,
+        label: "Live",
       };
     case "connecting":
     case "reconnecting":
       return {
-        className: "lp-status-inline lp-dark-warn",
-        icon: <RefreshIcon size={14} />,
+        className: "lp-status-inline lp-status-warn",
+        icon: <RefreshIcon size={13} />,
         label: state === "connecting" ? "Connecting" : "Reconnecting",
       };
     case "unauthorized":
       return {
-        className: "lp-status-inline lp-dark-danger",
-        icon: <XCircleIcon size={14} />,
+        className: "lp-status-inline lp-status-danger",
+        icon: <XCircleIcon size={13} />,
         label: "Auth required",
       };
     case "offline":
       return {
-        className: "lp-status-inline lp-dark-danger",
-        icon: <XCircleIcon size={14} />,
+        className: "lp-status-inline lp-status-danger",
+        icon: <XCircleIcon size={13} />,
         label: "Offline",
       };
   }
@@ -139,18 +139,7 @@ function verdictActionHint(domain: FaultDomain, routerHealthy: boolean): string 
   }
 }
 
-function viewTitle(mode: ViewMode): string {
-  switch (mode) {
-    case "overview":
-      return "Overview";
-    case "forensic":
-      return "Logs & Proof";
-    case "nodes":
-      return "Devices";
-  }
-}
-
-/** Root Lineproof desktop workspace: jet-black sidebar rail + monochrome white/emerald bento canvas. */
+/** Root Lineproof desktop workspace: D5 Airy Editorial top-bar navigation + unboxed hairline bands. */
 export default function App() {
   const [viewMode, setViewMode] = useState<ViewMode>("overview");
   const [windowRange, setWindowRange] = useState<TimeWindow>("24h");
@@ -344,11 +333,6 @@ export default function App() {
 
   const conn = railConnectionStatus(connectionState, nodeConfig.mode);
   const verdict = snapshot ? verdictVisual(snapshot.fault_domain) : null;
-  const linkMeta = snapshot?.node.interface_name
-    ? `${snapshot.node.interface_name} · ${snapshot.node.link_type}`
-    : snapshot?.node.link_type && snapshot.node.link_type !== "unknown"
-      ? snapshot.node.link_type
-      : null;
 
   return (
     <div className="lp-app-frame">
@@ -356,82 +340,51 @@ export default function App() {
         Skip to main content
       </a>
 
-      <aside className="lp-rail" aria-label="Primary sidebar">
-        <div className="lp-rail-top">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <LineproofMark size={30} />
-            <div className="flex flex-col leading-tight min-w-0">
-              <span className="text-[15px] font-semibold tracking-tight text-white truncate">
-                Lineproof
-              </span>
-              <span className="text-[11px] font-mono text-[#9ca3af] tabular-nums">
-                v{snapshot?.node.version ?? "1.0.0"}
-              </span>
-            </div>
-          </div>
-
-          <span
-            className={`${conn.className} lp-rail-top-status`}
-            role="status"
-            aria-live="polite"
-          >
-            {conn.icon}
-            <span>{conn.label}</span>
-          </span>
-        </div>
-
-        <nav className="lp-rail-nav" aria-label="Primary">
-          <button
-            type="button"
-            className="lp-nav-btn pressable"
-            aria-current={viewMode === "overview" ? "page" : undefined}
-            onClick={() => setViewMode("overview")}
-          >
-            <OverviewIcon size={18} />
-            <span>Overview</span>
-          </button>
-          <button
-            type="button"
-            className="lp-nav-btn pressable"
-            aria-current={viewMode === "forensic" ? "page" : undefined}
-            onClick={() => setViewMode("forensic")}
-          >
-            <ActivityIcon size={18} />
-            <span>Logs & Proof</span>
-          </button>
-          <button
-            type="button"
-            className="lp-nav-btn pressable"
-            aria-current={viewMode === "nodes" ? "page" : undefined}
-            onClick={() => setViewMode("nodes")}
-          >
-            <ServerIcon size={18} />
-            <span>Devices</span>
-          </button>
-        </nav>
-
-        <div className="lp-rail-footer">
-          <span className={conn.className} role="status" aria-live="polite">
-            {conn.icon}
-            <span>{conn.label}</span>
-          </span>
-          <span className="text-xs font-medium text-[#fafafa] truncate">
-            {nodeConfig.label}
-          </span>
-          {linkMeta && (
-            <span className="text-[11px] font-mono text-[#9ca3af] truncate" data-selectable="true">
-              {linkMeta}
-            </span>
-          )}
-        </div>
-      </aside>
-
       <div className="lp-workspace">
         <header className="lp-topbar">
           <div className="lp-topbar-inner">
-            <span className="text-[19px] font-semibold tracking-tight text-ink">
-              {viewTitle(viewMode)}
-            </span>
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <LineproofMark size={26} />
+                <span className="text-[18px] font-extrabold tracking-tight text-ink whitespace-nowrap">
+                  Lineproof
+                </span>
+              </div>
+              <span className={`${conn.className} text-xs font-mono whitespace-nowrap`} role="status" aria-live="polite">
+                {conn.icon}
+                <span>{conn.label}</span>
+              </span>
+            </div>
+
+            <nav className="lp-top-nav" aria-label="Primary">
+              <button
+                type="button"
+                className="lp-nav-btn"
+                aria-current={viewMode === "overview" ? "page" : undefined}
+                onClick={() => setViewMode("overview")}
+              >
+                <OverviewIcon size={16} />
+                <span>Overview</span>
+              </button>
+              <button
+                type="button"
+                className="lp-nav-btn"
+                aria-current={viewMode === "forensic" ? "page" : undefined}
+                onClick={() => setViewMode("forensic")}
+              >
+                <ActivityIcon size={16} />
+                <span>Logs & Proof</span>
+              </button>
+              <button
+                type="button"
+                className="lp-nav-btn"
+                aria-current={viewMode === "nodes" ? "page" : undefined}
+                onClick={() => setViewMode("nodes")}
+              >
+                <ServerIcon size={16} />
+                <span>Devices</span>
+              </button>
+            </nav>
 
             <div className="lp-topbar-actions flex items-center gap-2">
               <button
@@ -441,7 +394,7 @@ export default function App() {
                 onClick={() => setGuideOpen(true)}
                 title="Learn how to read Lineproof and what each button does"
               >
-                <HelpIcon size={16} />
+                <HelpIcon size={15} />
                 <span>Guide</span>
               </button>
               <button
@@ -452,7 +405,7 @@ export default function App() {
                 disabled={!snapshot}
                 title="Bookmark this exact second on the graph when your connection freezes"
               >
-                <PinIcon size={16} />
+                <PinIcon size={15} />
                 <span>I felt a lag</span>
               </button>
               <button
@@ -463,19 +416,19 @@ export default function App() {
                 disabled={!snapshot}
                 title="Download a tamper-proof PDF, CSV, and support script for your ISP"
               >
-                <DocumentIcon size={16} />
+                <DocumentIcon size={15} />
                 <span>Export ISP report</span>
               </button>
             </div>
           </div>
         </header>
 
-        <main id="main-content" className="lp-shell">
+        <main id="main-content" className={viewMode === "overview" && snapshot ? "lp-shell" : "lp-shell lp-shell-padded"}>
           {toastMessage && (
             <div
               role="status"
               aria-live="polite"
-              className="lp-sunken px-4 py-3 text-sm text-ink flex items-center justify-between gap-2"
+              className="lp-sunken px-4 py-3 text-sm text-ink flex items-center justify-between gap-2 mx-4 my-2"
             >
               <span>{toastMessage}</span>
             </div>

@@ -37,26 +37,26 @@ export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
 
   const latencyHealth =
     anycastMs === null
-      ? { label: "Offline", ticks: 2, cls: "lp-tick-danger-bright", textCls: "lp-dark-danger" }
+      ? { label: "Offline", ticks: 2, cls: "lp-tick-danger", textCls: "lp-status-danger" }
       : anycastMs <= 40
         ? {
             label: "Fast",
             ticks: clampTicks(1 - Math.min(anycastMs, 100) / 140),
-            cls: "lp-tick-emerald-bright",
-            textCls: "lp-dark-ok",
+            cls: "lp-tick-emerald",
+            textCls: "lp-status-ok",
           }
         : anycastMs <= 90
           ? {
               label: "Slow",
               ticks: clampTicks(0.55),
-              cls: "lp-tick-warn-bright",
-              textCls: "lp-dark-warn",
+              cls: "lp-tick-warn",
+              textCls: "lp-status-warn",
             }
           : {
               label: "High lag",
               ticks: 4,
-              cls: "lp-tick-danger-bright",
-              textCls: "lp-dark-danger",
+              cls: "lp-tick-danger",
+              textCls: "lp-status-danger",
             };
 
   const jitterHealth =
@@ -119,16 +119,18 @@ export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
 
   return (
     <section className="lp-kpi-grid" aria-label="Key connection metrics">
-      <article className="lp-card-dark lp-kpi-card" aria-label="Internet ping">
+      <article className="lp-kpi-card" aria-label="Internet ping">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-stage-muted">Internet Ping</span>
+          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-ink-3">
+            Internet Ping
+          </span>
           <span className="lp-icon-tile-dark">
-            <GaugeIcon size={18} />
+            <GaugeIcon size={15} />
           </span>
         </div>
         <div className="flex items-baseline justify-between gap-2">
           <data
-            className="text-[24px] font-semibold leading-none tracking-tight text-stage-ink font-mono tabular-nums whitespace-nowrap"
+            className="text-[28px] font-bold leading-none tracking-tight text-ink font-mono tabular-nums whitespace-nowrap"
             data-selectable="true"
           >
             {formatMs(anycastMs)}
@@ -138,20 +140,22 @@ export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
           </span>
         </div>
         <div className="lp-tick-meter" aria-hidden="true">
-          {renderTicks(latencyHealth.ticks, `lp-tick ${latencyHealth.cls}`, "lp-tick-dark-empty")}
+          {renderTicks(latencyHealth.ticks, `lp-tick ${latencyHealth.cls}`, "lp-tick")}
         </div>
       </article>
 
-      <article className="lp-card lp-kpi-card" aria-label="Stability and jitter">
+      <article className="lp-kpi-card" aria-label="Stability and jitter">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-ink-2">Stability (Jitter)</span>
+          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-ink-3">
+            Stability (Jitter)
+          </span>
           <span className="lp-icon-tile">
-            <ActivityIcon size={18} />
+            <ActivityIcon size={15} />
           </span>
         </div>
         <div className="flex items-baseline justify-between gap-2">
           <data
-            className="text-[24px] font-semibold leading-none tracking-tight text-ink font-mono tabular-nums"
+            className="text-[28px] font-bold leading-none tracking-tight text-ink font-mono tabular-nums"
             data-selectable="true"
           >
             {formatMs(jitterMs)}
@@ -165,16 +169,18 @@ export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
         </div>
       </article>
 
-      <article className="lp-card lp-kpi-card" aria-label="Connection reliability">
+      <article className="lp-kpi-card" aria-label="Connection reliability">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-ink-2">Reliability</span>
+          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-ink-3">
+            Reliability
+          </span>
           <span className="lp-icon-tile">
-            <TrendIcon size={18} />
+            <TrendIcon size={15} />
           </span>
         </div>
         <div className="flex items-baseline justify-between gap-2">
           <data
-            className="text-[24px] font-semibold leading-none tracking-tight text-ink font-mono tabular-nums"
+            className="text-[28px] font-bold leading-none tracking-tight text-ink font-mono tabular-nums"
             data-selectable="true"
           >
             {formatPct(uptimePct)}
@@ -188,15 +194,17 @@ export function KpiStrip({ snapshot, timeline }: KpiStripProps) {
         </div>
       </article>
 
-      <article className="lp-card lp-kpi-card" aria-label="Connection checkpoints">
+      <article className="lp-kpi-card" aria-label="Connection checkpoints">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-medium text-ink-2">Checkpoints</span>
+          <span className="text-xs font-mono font-semibold uppercase tracking-wider text-ink-3">
+            Checkpoints
+          </span>
           <span className="lp-icon-tile">
-            <PathIcon size={18} />
+            <PathIcon size={15} />
           </span>
         </div>
         <div className="flex items-baseline justify-between gap-2">
-          <data className="text-[24px] font-semibold leading-none tracking-tight text-ink font-mono tabular-nums">
+          <data className="text-[28px] font-bold leading-none tracking-tight text-ink font-mono tabular-nums">
             {healthyCount}/{totalLayers}
           </data>
           <span className={`text-xs font-semibold truncate ${pathHealth.textCls}`}>

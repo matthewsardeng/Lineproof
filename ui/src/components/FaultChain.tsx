@@ -177,15 +177,17 @@ function explainLayer(node: ChainNode, routerHealthy: boolean): { role: string; 
 export interface FaultChainProps {
   snapshot: SnapshotResponse | null;
   showVerdict?: boolean;
+  showHeader?: boolean;
   offlineError?: string | null;
   onRetry?: () => void;
   onUseFixture?: () => void;
 }
 
-/** Crisp white 5-step connection path with bubbly circular icons and clickable plain-English guidance. */
+/** 5-step connection path with proportional latency bars and clickable plain-English guidance. */
 export function FaultChain({
   snapshot,
   showVerdict = true,
+  showHeader = true,
   offlineError,
   onRetry,
   onUseFixture,
@@ -235,9 +237,14 @@ export function FaultChain({
     ...orderedNodes.map((n) => (n.rtt_ms !== null && Number.isFinite(n.rtt_ms) ? n.rtt_ms : 0)),
   );
 
+  const sectionClass =
+    showVerdict || showHeader
+      ? "lp-fault-band flex flex-col gap-3"
+      : "lp-fault-embedded flex flex-col gap-2";
+
   return (
     <section
-      className="lp-fault-band flex flex-col gap-3"
+      className={sectionClass}
       aria-label="Fault verdict and connection path"
     >
       {showVerdict ? (
@@ -268,9 +275,13 @@ export function FaultChain({
             {snapshot.verdict_text}
           </h1>
         </div>
-      ) : (
+      ) : showHeader ? (
         <div className="flex items-baseline justify-between gap-2 min-h-[24px]">
           <h2 className="text-[18px] font-extrabold tracking-tight text-ink m-0">5-step connection path</h2>
+          <span className="text-xs text-ink-3">Click any step for help</span>
+        </div>
+      ) : (
+        <div className="flex items-center justify-end min-h-[18px]">
           <span className="text-xs text-ink-3">Click any step for help</span>
         </div>
       )}

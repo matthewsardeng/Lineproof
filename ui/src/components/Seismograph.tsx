@@ -260,6 +260,7 @@ export interface SeismographProps {
   timeline: TimelineResponse | null;
   windowRange: TimeWindow;
   onWindowChange: (next: TimeWindow) => void;
+  hideTitle?: boolean;
 }
 
 /** WCAG-compliant focal delay chart with quality zones, distinct shapes, plain-English takeaway, and Simple/Compare modes. */
@@ -267,6 +268,7 @@ export function Seismograph({
   timeline,
   windowRange,
   onWindowChange,
+  hideTitle = false,
 }: SeismographProps) {
   const descId = useId();
   const [selectedMomentId, setSelectedMomentId] = useState<number | null>(null);
@@ -480,24 +482,33 @@ export function Seismograph({
 
   return (
     <section
-      className="lp-seismograph-band flex flex-col gap-3"
+      className={hideTitle ? "lp-seismograph-embedded flex flex-col gap-4" : "lp-seismograph-band flex flex-col gap-3"}
       aria-label="Internet delay graph"
     >
-      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
-        <div className="flex flex-col gap-0.5 min-w-0">
-          <div className="flex items-baseline gap-2.5 min-w-0">
-            <h2 className="text-[18px] font-extrabold tracking-tight text-ink m-0 whitespace-nowrap">
-              Internet delay over time
-            </h2>
-            {timeline && (
+      <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
+        <div className="flex flex-col gap-1 min-w-0">
+          {!hideTitle && (
+            <div className="flex items-baseline gap-2.5 min-w-0">
+              <h2 className="text-[18px] font-extrabold tracking-tight text-ink m-0 whitespace-nowrap">
+                Internet delay over time
+              </h2>
+              {timeline && (
+                <span className="text-xs font-mono text-ink-3 tabular-nums whitespace-nowrap">
+                  {timeline.percentiles.sample_count} samples
+                </span>
+              )}
+            </div>
+          )}
+          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 min-w-0">
+            <span className="text-xs text-ink-2 truncate" data-takeaway="true">
+              {takeaway}
+            </span>
+            {hideTitle && timeline && (
               <span className="text-xs font-mono text-ink-3 tabular-nums whitespace-nowrap">
                 {timeline.percentiles.sample_count} samples
               </span>
             )}
           </div>
-          <span className="text-xs text-ink-2 truncate" data-takeaway="true">
-            {takeaway}
-          </span>
         </div>
 
         <div className="lp-stage-tabs shrink-0" role="group" aria-label="Timeline window">
@@ -516,7 +527,7 @@ export function Seismograph({
       </div>
 
       <div
-        className="seismograph-stage"
+        className={hideTitle ? "seismograph-stage seismograph-stage-embedded" : "seismograph-stage"}
         tabIndex={hasPoints ? 0 : undefined}
         role={hasPoints ? "group" : undefined}
         aria-label={

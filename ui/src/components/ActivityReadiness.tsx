@@ -4,8 +4,6 @@ import { GamepadIcon, GlobeIcon, PlayIcon, VideoIcon } from "./Icons";
 
 type ActivityKey = "video_calls" | "gaming" | "streaming" | "browsing";
 
-const TOTAL_TICKS = 16;
-
 const ACTIVITIES: { key: ActivityKey; label: string }[] = [
   { key: "video_calls", label: "Video Calls" },
   { key: "gaming", label: "Gaming" },
@@ -16,21 +14,20 @@ const ACTIVITIES: { key: ActivityKey; label: string }[] = [
 function activityIcon(key: ActivityKey) {
   switch (key) {
     case "video_calls":
-      return <VideoIcon size={17} />;
+      return <VideoIcon size={16} />;
     case "gaming":
-      return <GamepadIcon size={17} />;
+      return <GamepadIcon size={16} />;
     case "streaming":
-      return <PlayIcon size={17} />;
+      return <PlayIcon size={16} />;
     case "browsing":
-      return <GlobeIcon size={17} />;
+      return <GlobeIcon size={16} />;
   }
 }
 
 function gradeMeta(grade: ReadinessGrade): {
   textClass: string;
   bubbleClass: string;
-  tickClass: string;
-  filledTicks: number;
+  fillClass: string;
   score: number;
 } {
   switch (grade) {
@@ -38,24 +35,21 @@ function gradeMeta(grade: ReadinessGrade): {
       return {
         textClass: "lp-status-ok",
         bubbleClass: "lp-icon-bubble",
-        tickClass: "lp-tick lp-tick-emerald",
-        filledTicks: TOTAL_TICKS,
+        fillClass: "lp-meter-fill lp-thin-bar-ok",
         score: 100,
       };
     case "risky":
       return {
         textClass: "lp-status-warn",
         bubbleClass: "lp-icon-bubble lp-icon-bubble-warn",
-        tickClass: "lp-tick lp-tick-warn",
-        filledTicks: 9,
+        fillClass: "lp-meter-fill lp-thin-bar-warn",
         score: 55,
       };
     case "disrupted":
       return {
         textClass: "lp-status-danger",
         bubbleClass: "lp-icon-bubble lp-icon-bubble-danger",
-        tickClass: "lp-tick lp-tick-danger",
-        filledTicks: 3,
+        fillClass: "lp-meter-fill lp-thin-bar-danger",
         score: 18,
       };
   }
@@ -101,7 +95,7 @@ export interface ActivityReadinessProps {
   snapshot: SnapshotResponse;
 }
 
-/** Renders 4 everyday activity readiness tiles with bubbly circular icons and slim 16-tick meters. */
+/** Airy 2-column everyday activity readiness grid with slim linear quality meters. */
 export function ActivityReadiness({ snapshot }: ActivityReadinessProps) {
   return (
     <section aria-label="Activity readiness" className="lp-readiness-grid">
@@ -118,8 +112,8 @@ export function ActivityReadiness({ snapshot }: ActivityReadinessProps) {
         );
         return (
           <article key={key} aria-label={label} className="lp-readiness-card">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2.5 text-sm font-medium text-ink">
+            <div className="flex items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-2.5 text-sm font-semibold text-ink">
                 <span className={meta.bubbleClass}>{activityIcon(key)}</span>
                 <span>{label}</span>
               </span>
@@ -129,23 +123,21 @@ export function ActivityReadiness({ snapshot }: ActivityReadinessProps) {
             </div>
 
             <div
-              className="lp-mini-meter"
+              className="lp-meter-track"
               role="meter"
               aria-label={`${label} quality`}
               aria-valuenow={meta.score}
               aria-valuemin={0}
               aria-valuemax={100}
             >
-              {Array.from({ length: TOTAL_TICKS }, (_, idx) => (
-                <span
-                  key={idx}
-                  className={idx < meta.filledTicks ? meta.tickClass : "lp-tick"}
-                  aria-hidden="true"
-                />
-              ))}
+              <div
+                className={meta.fillClass}
+                style={{ width: `${meta.score}%` }}
+                aria-hidden="true"
+              />
             </div>
 
-            {reason && <p className="text-xs text-ink-2 leading-snug m-0">{reason}</p>}
+            {reason && <p className="text-xs text-ink-2 leading-relaxed m-0">{reason}</p>}
           </article>
         );
       })}

@@ -467,7 +467,7 @@ export default function App() {
           </div>
         </header>
 
-        <main id="main-content" className={viewMode === "overview" && snapshot ? "lp-shell" : "lp-shell lp-shell-padded"}>
+        <main id="main-content" className={viewMode === "overview" && !snapshot ? "lp-shell lp-shell-padded" : "lp-shell"}>
           {toastMessage && (
             <div
               role="status"

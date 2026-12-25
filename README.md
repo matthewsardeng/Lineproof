@@ -13,7 +13,7 @@
 
 ## Preview
 
-https://github.com/user-attachments/assets/34264739-3f33-4ec6-a2ba-b254be45b7e6
+https://github.com/user-attachments/assets/7d6c46d0-9cc5-48ce-9403-8eb9f4962599
 
 ## What Lineproof Does
 

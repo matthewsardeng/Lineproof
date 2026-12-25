@@ -17,11 +17,12 @@ import {
   saveNodeConfig,
 } from "./lib/client";
 import type { NodeConfig, StreamConnectionState } from "./lib/client";
-import { formatFaultDomain } from "./lib/format";
+import { formatFaultDomain, formatMs, formatReadinessGrade, formatWindow } from "./lib/format";
 import { KpiStrip } from "./components/KpiStrip";
 import { FaultChain } from "./components/FaultChain";
 import { ActivityReadiness } from "./components/ActivityReadiness";
 import { Seismograph } from "./components/Seismograph";
+import { OverviewSection } from "./components/OverviewSection";
 import { LagMarkerSheet } from "./components/LagMarkerSheet";
 import { DossierSheet } from "./components/DossierSheet";
 import { HowItWorksSheet } from "./components/HowItWorksSheet";
@@ -62,35 +63,35 @@ function readInitialNodeConfig(): NodeConfig {
 function railConnectionStatus(state: StreamConnectionState, mode: NodeConfig["mode"]) {
   if (mode === "fixture") {
     return {
-      className: "lp-status-inline lp-dark-warn",
-      icon: <AlertTriangleIcon size={14} />,
+      className: "lp-status-inline lp-status-warn",
+      icon: <AlertTriangleIcon size={13} />,
       label: "Sample mode",
     };
   }
   switch (state) {
     case "live":
       return {
-        className: "lp-status-inline lp-dark-ok",
-        icon: <CheckCircleIcon size={14} />,
-        label: "Monitoring live",
+        className: "lp-status-inline lp-status-ok",
+        icon: <CheckCircleIcon size={13} />,
+        label: "Live",
       };
     case "connecting":
     case "reconnecting":
       return {
-        className: "lp-status-inline lp-dark-warn",
-        icon: <RefreshIcon size={14} />,
+        className: "lp-status-inline lp-status-warn",
+        icon: <RefreshIcon size={13} />,
         label: state === "connecting" ? "Connecting" : "Reconnecting",
       };
     case "unauthorized":
       return {
-        className: "lp-status-inline lp-dark-danger",
-        icon: <XCircleIcon size={14} />,
+        className: "lp-status-inline lp-status-danger",
+        icon: <XCircleIcon size={13} />,
         label: "Auth required",
       };
     case "offline":
       return {
-        className: "lp-status-inline lp-dark-danger",
-        icon: <XCircleIcon size={14} />,
+        className: "lp-status-inline lp-status-danger",
+        icon: <XCircleIcon size={13} />,
         label: "Offline",
       };
   }
@@ -99,23 +100,63 @@ function railConnectionStatus(state: StreamConnectionState, mode: NodeConfig["mo
 function verdictVisual(domain: FaultDomain) {
   if (domain === "healthy") {
     return {
-      barClass: "lp-verdict-bar",
+      heroClass: "lp-verdict-hero lp-verdict-hero-ok",
       statusClass: "lp-status-inline lp-status-ok",
       icon: <CheckCircleIcon size={15} />,
     };
   }
   if (domain === "dns_resolver" || domain === "upstream_backbone") {
     return {
-      barClass: "lp-verdict-bar lp-verdict-bar-warn",
+      heroClass: "lp-verdict-hero lp-verdict-hero-warn",
       statusClass: "lp-status-inline lp-status-warn",
       icon: <AlertTriangleIcon size={15} />,
     };
   }
   return {
-    barClass: "lp-verdict-bar lp-verdict-bar-fault",
+    heroClass: "lp-verdict-hero lp-verdict-hero-fault",
     statusClass: "lp-status-inline lp-status-danger",
     icon: <XCircleIcon size={15} />,
   };
+}
+
+function timelineSummaryNode(timeline: TimelineResponse | null, windowRange: TimeWindow) {
+  const winLabel = formatWindow(windowRange);
+  if (!timeline || timeline.points.length === 0) {
+    return (
+      <span>
+        <span className="font-mono">{winLabel}</span>
+        <span className="lp-summary-sep" aria-hidden="true">|</span>
+        <span>No probe samples yet</span>
+      </span>
+    );
+  }
+  const latest = timeline.points[timeline.points.length - 1];
+  const dropouts = timeline.outage_bands.length;
+  const dropoutText =
+    dropouts === 0
+      ? "No dropouts recorded"
+      : `${dropouts} ${dropouts === 1 ? "dropout" : "dropouts"} recorded`;
+  return (
+    <span>
+      <span className="font-mono">{winLabel}</span>
+      <span className="lp-summary-sep" aria-hidden="true">|</span>
+      <span className="font-mono tabular-nums">{formatMs(latest.anycast_ms)} latest</span>
+      <span className="lp-summary-sep" aria-hidden="true">|</span>
+      <span className={dropouts > 0 ? "lp-status-danger font-semibold" : "lp-status-ok font-semibold"}>
+        {dropoutText}
+      </span>
+    </span>
+  );
+}
+
+function gradeToneClass(grade: SnapshotResponse["readiness"]["video_calls"]): string {
+  if (grade === "smooth") {
+    return "lp-status-ok";
+  }
+  if (grade === "risky") {
+    return "lp-status-warn";
+  }
+  return "lp-status-danger";
 }
 
 function verdictActionHint(domain: FaultDomain, routerHealthy: boolean): string {
@@ -139,18 +180,7 @@ function verdictActionHint(domain: FaultDomain, routerHealthy: boolean): string 
   }
 }
 
-function viewTitle(mode: ViewMode): string {
-  switch (mode) {
-    case "overview":
-      return "Overview";
-    case "forensic":
-      return "Logs & Proof";
-    case "nodes":
-      return "Devices";
-  }
-}
-
-/** Root Lineproof desktop workspace: jet-black sidebar rail + monochrome white/emerald bento canvas. */
+/** Root Lineproof desktop workspace: D5 Airy Editorial top-bar navigation + unboxed hairline bands. */
 export default function App() {
   const [viewMode, setViewMode] = useState<ViewMode>("overview");
   const [windowRange, setWindowRange] = useState<TimeWindow>("24h");
@@ -168,6 +198,9 @@ export default function App() {
   const [guideOpen, setGuideOpen] = useState(false);
   const [lagSheetOpen, setLagSheetOpen] = useState(false);
   const [dossierSheetOpen, setDossierSheetOpen] = useState(false);
+  const [chartOpen, setChartOpen] = useState(false);
+  const [pathOpen, setPathOpen] = useState(false);
+  const [readinessOpen, setReadinessOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const guideTriggerRef = useRef<HTMLButtonElement>(null);
@@ -344,11 +377,6 @@ export default function App() {
 
   const conn = railConnectionStatus(connectionState, nodeConfig.mode);
   const verdict = snapshot ? verdictVisual(snapshot.fault_domain) : null;
-  const linkMeta = snapshot?.node.interface_name
-    ? `${snapshot.node.interface_name} · ${snapshot.node.link_type}`
-    : snapshot?.node.link_type && snapshot.node.link_type !== "unknown"
-      ? snapshot.node.link_type
-      : null;
 
   return (
     <div className="lp-app-frame">
@@ -356,82 +384,51 @@ export default function App() {
         Skip to main content
       </a>
 
-      <aside className="lp-rail" aria-label="Primary sidebar">
-        <div className="lp-rail-top">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <LineproofMark size={30} />
-            <div className="flex flex-col leading-tight min-w-0">
-              <span className="text-[15px] font-semibold tracking-tight text-white truncate">
-                Lineproof
-              </span>
-              <span className="text-[11px] font-mono text-[#9ca3af] tabular-nums">
-                v{snapshot?.node.version ?? "1.0.0"}
-              </span>
-            </div>
-          </div>
-
-          <span
-            className={`${conn.className} lp-rail-top-status`}
-            role="status"
-            aria-live="polite"
-          >
-            {conn.icon}
-            <span>{conn.label}</span>
-          </span>
-        </div>
-
-        <nav className="lp-rail-nav" aria-label="Primary">
-          <button
-            type="button"
-            className="lp-nav-btn pressable"
-            aria-current={viewMode === "overview" ? "page" : undefined}
-            onClick={() => setViewMode("overview")}
-          >
-            <OverviewIcon size={18} />
-            <span>Overview</span>
-          </button>
-          <button
-            type="button"
-            className="lp-nav-btn pressable"
-            aria-current={viewMode === "forensic" ? "page" : undefined}
-            onClick={() => setViewMode("forensic")}
-          >
-            <ActivityIcon size={18} />
-            <span>Logs & Proof</span>
-          </button>
-          <button
-            type="button"
-            className="lp-nav-btn pressable"
-            aria-current={viewMode === "nodes" ? "page" : undefined}
-            onClick={() => setViewMode("nodes")}
-          >
-            <ServerIcon size={18} />
-            <span>Devices</span>
-          </button>
-        </nav>
-
-        <div className="lp-rail-footer">
-          <span className={conn.className} role="status" aria-live="polite">
-            {conn.icon}
-            <span>{conn.label}</span>
-          </span>
-          <span className="text-xs font-medium text-[#fafafa] truncate">
-            {nodeConfig.label}
-          </span>
-          {linkMeta && (
-            <span className="text-[11px] font-mono text-[#9ca3af] truncate" data-selectable="true">
-              {linkMeta}
-            </span>
-          )}
-        </div>
-      </aside>
-
       <div className="lp-workspace">
         <header className="lp-topbar">
           <div className="lp-topbar-inner">
-            <span className="text-[19px] font-semibold tracking-tight text-ink">
-              {viewTitle(viewMode)}
-            </span>
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <LineproofMark size={26} />
+                <span className="text-[18px] font-extrabold tracking-tight text-ink whitespace-nowrap">
+                  Lineproof
+                </span>
+              </div>
+              <span className={`${conn.className} text-xs font-mono whitespace-nowrap`} role="status" aria-live="polite">
+                {conn.icon}
+                <span>{conn.label}</span>
+              </span>
+            </div>
+
+            <nav className="lp-top-nav" aria-label="Primary">
+              <button
+                type="button"
+                className="lp-nav-btn"
+                aria-current={viewMode === "overview" ? "page" : undefined}
+                onClick={() => setViewMode("overview")}
+              >
+                <OverviewIcon size={16} />
+                <span>Overview</span>
+              </button>
+              <button
+                type="button"
+                className="lp-nav-btn"
+                aria-current={viewMode === "forensic" ? "page" : undefined}
+                onClick={() => setViewMode("forensic")}
+              >
+                <ActivityIcon size={16} />
+                <span>Logs & Proof</span>
+              </button>
+              <button
+                type="button"
+                className="lp-nav-btn"
+                aria-current={viewMode === "nodes" ? "page" : undefined}
+                onClick={() => setViewMode("nodes")}
+              >
+                <ServerIcon size={16} />
+                <span>Devices</span>
+              </button>
+            </nav>
 
             <div className="lp-topbar-actions flex items-center gap-2">
               <button
@@ -441,7 +438,7 @@ export default function App() {
                 onClick={() => setGuideOpen(true)}
                 title="Learn how to read Lineproof and what each button does"
               >
-                <HelpIcon size={16} />
+                <HelpIcon size={15} />
                 <span>Guide</span>
               </button>
               <button
@@ -452,7 +449,7 @@ export default function App() {
                 disabled={!snapshot}
                 title="Bookmark this exact second on the graph when your connection freezes"
               >
-                <PinIcon size={16} />
+                <PinIcon size={15} />
                 <span>I felt a lag</span>
               </button>
               <button
@@ -463,73 +460,154 @@ export default function App() {
                 disabled={!snapshot}
                 title="Download a tamper-proof PDF, CSV, and support script for your ISP"
               >
-                <DocumentIcon size={16} />
+                <DocumentIcon size={15} />
                 <span>Export ISP report</span>
               </button>
             </div>
           </div>
         </header>
 
-        <main id="main-content" className="lp-shell">
+        <main id="main-content" className={viewMode === "overview" && !snapshot ? "lp-shell lp-shell-padded" : "lp-shell"}>
           {toastMessage && (
             <div
               role="status"
               aria-live="polite"
-              className="lp-sunken px-4 py-3 text-sm text-ink flex items-center justify-between gap-2"
+              className="lp-sunken px-4 py-3 text-sm text-ink flex items-center justify-between gap-2 mx-4 my-2"
             >
               <span>{toastMessage}</span>
             </div>
           )}
 
-          {viewMode === "overview" && snapshot && verdict && (
-            <>
-              <section className={verdict.barClass} aria-label="Connection verdict">
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+          {viewMode === "overview" && snapshot && verdict && (() => {
+            const healthyCount = snapshot.chain.filter((n) => n.status === "healthy").length;
+            const totalLayers = Math.max(5, snapshot.chain.length || 5);
+            const firstFault = snapshot.chain.find(
+              (n) => n.status === "down" || n.status === "degraded",
+            );
+            const routerNode = snapshot.chain.find((n) => n.id === "router");
+            const faultEndpoint =
+              firstFault?.endpoint && firstFault.endpoint.toLowerCase() !== "anycast quorum"
+                ? ` (${firstFault.endpoint})`
+                : "";
+            const pathSummary = firstFault ? (
+              <span>
+                <span className="font-mono tabular-nums">{healthyCount}/{totalLayers}</span> healthy
+                <span className="lp-summary-sep" aria-hidden="true">|</span>
+                <span className={firstFault.status === "down" ? "lp-status-danger font-semibold" : "lp-status-warn font-semibold"}>
+                  Fault starts at {firstFault.label}
+                </span>
+                {faultEndpoint && <span className="font-mono text-ink-3">{faultEndpoint}</span>}
+              </span>
+            ) : (
+              <span>
+                All {totalLayers} steps healthy
+                {routerNode?.rtt_ms !== null && routerNode?.rtt_ms !== undefined && (
+                  <>
+                    <span className="lp-summary-sep" aria-hidden="true">|</span>
+                    <span className="font-mono tabular-nums">
+                      Router {formatMs(routerNode.rtt_ms)}
+                    </span>
+                  </>
+                )}
+              </span>
+            );
+
+            const readinessItems = [
+              { label: "Video Calls", grade: snapshot.readiness.video_calls },
+              { label: "Gaming", grade: snapshot.readiness.gaming },
+              { label: "Streaming", grade: snapshot.readiness.streaming },
+              { label: "Browsing", grade: snapshot.readiness.browsing },
+            ];
+
+            return (
+              <div className="lp-overview-flow">
+                <section className={verdict.heroClass} aria-label="Connection verdict">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <span className={verdict.statusClass}>
                       {verdict.icon}
                       <span>{formatFaultDomain(snapshot.fault_domain)}</span>
                     </span>
-                    <h1 className="text-[15px] font-semibold text-ink m-0 leading-snug">
-                      {snapshot.verdict_text}
-                    </h1>
+                    {snapshot.fault_domain !== "healthy" && (
+                      <>
+                        <span className="lp-inline-divider" aria-hidden="true" />
+                        <span
+                          className={
+                            snapshot.router_healthy
+                              ? "lp-status-inline lp-status-ok"
+                              : "lp-status-inline lp-status-danger"
+                          }
+                        >
+                          {snapshot.router_healthy ? (
+                            <CheckCircleIcon size={14} />
+                          ) : (
+                            <XCircleIcon size={14} />
+                          )}
+                          <span>{snapshot.router_healthy ? "Router healthy" : "Router issue"}</span>
+                        </span>
+                      </>
+                    )}
                   </div>
-                  <p className="text-xs text-ink-2 m-0 leading-snug">
+                  <h1 className="text-[22px] sm:text-[24px] font-extrabold tracking-tight text-ink m-0 leading-snug">
+                    {snapshot.verdict_text}
+                  </h1>
+                  <p className="text-sm text-ink-2 m-0 leading-relaxed max-w-2xl">
                     {verdictActionHint(snapshot.fault_domain, snapshot.router_healthy)}
                   </p>
-                </div>
-                {snapshot.fault_domain !== "healthy" && (
-                  <span
-                    className={
-                      snapshot.router_healthy
-                        ? "lp-status-inline lp-status-ok"
-                        : "lp-status-inline lp-status-danger"
-                    }
+                </section>
+
+                <KpiStrip snapshot={snapshot} timeline={timeline} />
+
+                <div className="lp-disclosure-stack">
+                  <OverviewSection
+                    id="overview-timeline"
+                    title="Internet delay over time"
+                    summary={timelineSummaryNode(timeline, windowRange)}
+                    open={chartOpen}
+                    onToggle={() => setChartOpen((prev) => !prev)}
                   >
-                    {snapshot.router_healthy ? (
-                      <CheckCircleIcon size={14} />
-                    ) : (
-                      <XCircleIcon size={14} />
-                    )}
-                    <span>{snapshot.router_healthy ? "Router healthy" : "Router issue"}</span>
-                  </span>
-                )}
-              </section>
+                    <Seismograph
+                      timeline={timeline}
+                      windowRange={windowRange}
+                      onWindowChange={setWindowRange}
+                      hideTitle
+                    />
+                  </OverviewSection>
 
-              <KpiStrip snapshot={snapshot} timeline={timeline} />
+                  <OverviewSection
+                    id="overview-path"
+                    title="5-step connection path"
+                    summary={pathSummary}
+                    open={pathOpen}
+                    onToggle={() => setPathOpen((prev) => !prev)}
+                  >
+                    <FaultChain snapshot={snapshot} showVerdict={false} showHeader={false} />
+                  </OverviewSection>
 
-              <div className="lp-bento-main">
-                <Seismograph
-                  timeline={timeline}
-                  windowRange={windowRange}
-                  onWindowChange={setWindowRange}
-                />
-                <FaultChain snapshot={snapshot} showVerdict={false} />
+                  <OverviewSection
+                    id="overview-readiness"
+                    title="Activity readiness"
+                    summary={
+                      <span className="lp-readiness-summary">
+                        {readinessItems.map((item, idx) => (
+                          <span key={item.label} className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+                            {idx > 0 && <span className="lp-summary-sep" aria-hidden="true">|</span>}
+                            <span className="text-ink-2">{item.label}</span>
+                            <span className={`font-semibold ${gradeToneClass(item.grade)}`}>
+                              {formatReadinessGrade(item.grade)}
+                            </span>
+                          </span>
+                        ))}
+                      </span>
+                    }
+                    open={readinessOpen}
+                    onToggle={() => setReadinessOpen((prev) => !prev)}
+                  >
+                    <ActivityReadiness snapshot={snapshot} />
+                  </OverviewSection>
+                </div>
               </div>
-
-              <ActivityReadiness snapshot={snapshot} />
-            </>
-          )}
+            );
+          })()}
 
           {viewMode === "overview" && !snapshot && (
             <FaultChain

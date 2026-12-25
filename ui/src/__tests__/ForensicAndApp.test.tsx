@@ -353,6 +353,55 @@ describe("App shell, Logs & Proof, Guide, and light-mode lock", () => {
       expect(saved.bearerToken).toBe("a".repeat(64));
     });
   });
+
+  it("collapses timeline, connection path, and activity readiness on Overview until revealed", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(
+      NODE_CONFIG_STORAGE_KEY,
+      JSON.stringify({
+        mode: "fixture",
+        baseUrl: "",
+        bearerToken: "",
+        label: "Sample Data",
+      }),
+    );
+
+    const { container } = render(<App />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Router is healthy; ISP first hop is dropping packets."),
+      ).toBeInTheDocument();
+    });
+
+    const chartToggle = screen.getByRole("button", { name: /internet delay over time/i });
+    const pathToggle = screen.getByRole("button", { name: /5-step connection path/i });
+    const readinessToggle = screen.getByRole("button", { name: /activity readiness/i });
+
+    expect(chartToggle).toHaveAttribute("aria-expanded", "false");
+    expect(pathToggle).toHaveAttribute("aria-expanded", "false");
+    expect(readinessToggle).toHaveAttribute("aria-expanded", "false");
+
+    expect(within(chartToggle).getByText(/latest/i)).toBeInTheDocument();
+    expect(within(pathToggle).getByText(/fault starts at isp line/i)).toBeInTheDocument();
+    expect(within(readinessToggle).getByText(/video calls/i)).toBeInTheDocument();
+
+    expect(container.querySelector("svg[data-seismograph='true']")).toBeNull();
+    expect(screen.queryByRole("list", { name: /connection path/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: /video calls/i })).not.toBeInTheDocument();
+
+    await user.click(chartToggle);
+    expect(chartToggle).toHaveAttribute("aria-expanded", "true");
+    expect(container.querySelector("svg[data-seismograph='true']")).not.toBeNull();
+
+    await user.click(pathToggle);
+    expect(pathToggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("list", { name: /connection path/i })).toBeInTheDocument();
+
+    await user.click(readinessToggle);
+    expect(readinessToggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("article", { name: /video calls/i })).toBeInTheDocument();
+  });
 });
 
 describe("createHttpClient auth and SSE lifecycle", () => {

@@ -177,15 +177,17 @@ function explainLayer(node: ChainNode, routerHealthy: boolean): { role: string; 
 export interface FaultChainProps {
   snapshot: SnapshotResponse | null;
   showVerdict?: boolean;
+  showHeader?: boolean;
   offlineError?: string | null;
   onRetry?: () => void;
   onUseFixture?: () => void;
 }
 
-/** Crisp white 5-step connection path with bubbly circular icons and clickable plain-English guidance. */
+/** 5-step connection path with proportional latency bars and clickable plain-English guidance. */
 export function FaultChain({
   snapshot,
   showVerdict = true,
+  showHeader = true,
   offlineError,
   onRetry,
   onUseFixture,
@@ -230,10 +232,19 @@ export function FaultChain({
 
   const orderedNodes = orderChainNodes(snapshot.chain);
   const firstFaultId = orderedNodes.find((n) => n.status === "down" || n.status === "degraded")?.id ?? null;
+  const maxRtt = Math.max(
+    40,
+    ...orderedNodes.map((n) => (n.rtt_ms !== null && Number.isFinite(n.rtt_ms) ? n.rtt_ms : 0)),
+  );
+
+  const sectionClass =
+    showVerdict || showHeader
+      ? "lp-fault-band flex flex-col gap-3"
+      : "lp-fault-embedded flex flex-col gap-2";
 
   return (
     <section
-      className="lp-card p-4 sm:p-5 flex flex-col gap-2.5"
+      className={sectionClass}
       aria-label="Fault verdict and connection path"
     >
       {showVerdict ? (
@@ -264,9 +275,13 @@ export function FaultChain({
             {snapshot.verdict_text}
           </h1>
         </div>
-      ) : (
+      ) : showHeader ? (
         <div className="flex items-baseline justify-between gap-2 min-h-[24px]">
-          <h2 className="text-[15px] font-semibold text-ink m-0">5-step connection path</h2>
+          <h2 className="text-[18px] font-extrabold tracking-tight text-ink m-0">5-step connection path</h2>
+          <span className="text-xs text-ink-3">Click any step for help</span>
+        </div>
+      ) : (
+        <div className="flex items-center justify-end min-h-[18px]">
           <span className="text-xs text-ink-3">Click any step for help</span>
         </div>
       )}
@@ -283,6 +298,18 @@ export function FaultChain({
               : node.status === "degraded"
                 ? "lp-path-row lp-path-row-degraded"
                 : "lp-path-row";
+          const barPct =
+            node.status === "down"
+              ? 100
+              : node.rtt_ms !== null && Number.isFinite(node.rtt_ms)
+                ? Math.max(6, Math.min(100, Math.round((node.rtt_ms / maxRtt) * 100)))
+                : 0;
+          const barColor =
+            node.status === "down"
+              ? "#dc2626"
+              : node.status === "degraded"
+                ? "#d97706"
+                : "#16a34a";
           return (
             <li key={node.id} data-node-id={node.id} className={rowClass}>
               {index < orderedNodes.length - 1 && (
@@ -314,6 +341,12 @@ export function FaultChain({
                     )}
                     <span className="truncate">{node.detail}</span>
                   </div>
+                </div>
+                <div className="lp-hop-bar-track" aria-hidden="true">
+                  <div
+                    className="lp-hop-bar-fill"
+                    style={{ width: `${barPct}%`, backgroundColor: barColor }}
+                  />
                 </div>
                 <div className="flex flex-col items-end gap-0.5 shrink-0">
                   <span className={statusTextClass(node.status)}>

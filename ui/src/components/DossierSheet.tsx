@@ -408,10 +408,10 @@ export function DossierSheet({
 
           <div className="lp-script-box p-4 flex flex-col gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-sm font-medium text-stage-ink">ISP escalation script</span>
+              <span className="text-sm font-semibold text-ink">ISP escalation script</span>
               <button
                 type="button"
-                className="lp-btn lp-btn-stage pressable"
+                className="lp-btn pressable"
                 onClick={() => void handleCopyScript()}
                 disabled={!dossier}
               >
@@ -420,14 +420,14 @@ export function DossierSheet({
               </button>
             </div>
             <pre
-              className="m-0 font-mono text-xs leading-relaxed text-stage-ink whitespace-pre-wrap break-words"
+              className="m-0 font-mono text-xs leading-relaxed text-ink whitespace-pre-wrap break-words"
               data-selectable="true"
             >
               {dossier ? dossier.support_script : loading ? "Preparing dossier..." : "No dossier loaded."}
             </pre>
             {dossier && (
               <div
-                className="text-xs font-mono text-stage-muted border-t border-white/10 pt-2 tabular-nums"
+                className="text-xs font-mono text-ink-3 border-t border-border pt-2 tabular-nums"
                 data-selectable="true"
               >
                 Ledger fingerprint: {truncateHash(dossier.ledger_fingerprint)}

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/banner-light.svg" alt="Lineproof: Free, private internet fault monitor and tamper-evident ISP proof dossier" width="100%" />
+  <img src="./assets/banner.png" alt="Lineproof: Free, private internet fault monitor and tamper-evident ISP proof dossier" width="100%" />
 </p>
 
 <p align="center">

@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/matthewsardeng/Lineproof/releases">Releases</a> &nbsp;&middot;&nbsp;
-  <a href="./docs/USER_GUIDE.md">User guide</a> &nbsp;&middot;&nbsp;
-  <a href="./docs/SERVER_GUIDE.md">Server guide</a> &nbsp;&middot;&nbsp;
-  <a href="./NOTICE.md">Notices</a>
+  <a href="https://github.com/matthewsardeng/Lineproof/releases"><img src="https://img.shields.io/badge/Releases-16A34A?style=flat&logo=github&logoColor=white" alt="Releases" /></a>
+  <a href="./docs/USER_GUIDE.md"><img src="https://img.shields.io/badge/User%20Guide-161616?style=flat&logo=readthedocs&logoColor=white" alt="User Guide" /></a>
+  <a href="./docs/SERVER_GUIDE.md"><img src="https://img.shields.io/badge/24%2F7%20Server%20Guide-262626?style=flat&logo=linux&logoColor=white" alt="24/7 Server Guide" /></a>
+  <a href="./NOTICE.md"><img src="https://img.shields.io/badge/Third--Party%20Notices-595854?style=flat&logo=opensourceinitiative&logoColor=white" alt="Third-Party Notices" /></a>
 </p>
 
 > **Local-first and private:** Lineproof runs 100% on your device with zero subscriptions, zero telemetry, and no administrator privileges required. One-click redaction masks personal IPs, MACs, SSIDs, and hostnames before export.
@@ -28,11 +28,32 @@ https://github.com/user-attachments/assets/d2ecee1a-50bd-4536-8fa2-24947ab15aa0
 
 Grab the installer for your OS from [GitHub Releases](https://github.com/matthewsardeng/Lineproof/releases) once a tagged release (`v*`) is published:
 
-| Platform | Desktop | Headless daemon |
-| :--- | :--- | :--- |
-| **Windows** | `.msi` installer | `.zip` |
-| **macOS** | `.dmg` installer | `.tar.gz` |
-| **Linux** | `.deb`, `.AppImage` | `.tar.gz` |
+<table>
+  <thead>
+    <tr>
+      <th width="260" align="left">Platform</th>
+      <th width="500" align="left">Desktop</th>
+      <th width="500" align="left">Headless daemon</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Windows</strong></td>
+      <td><code>.msi</code> installer</td>
+      <td><code>.zip</code></td>
+    </tr>
+    <tr>
+      <td><strong>macOS</strong></td>
+      <td><code>.dmg</code> installer</td>
+      <td><code>.tar.gz</code></td>
+    </tr>
+    <tr>
+      <td><strong>Linux</strong></td>
+      <td><code>.deb</code>, <code>.AppImage</code></td>
+      <td><code>.tar.gz</code></td>
+    </tr>
+  </tbody>
+</table>
 
 Verify downloads against `SHA256SUMS.txt` before installing:
 

@@ -3,6 +3,8 @@ name = "lineproofd"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage.workspace = true
 
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["tokio", "http1"] }
